@@ -1,6 +1,13 @@
-# NOVIA HOME Multi-ESP — v1.4.0
+# NOVIA HOME Multi-ESP — v1.5.0
 
 Android application foundation for dynamic multi-device ESP32 management.
+
+## v1.5.0 changes
+
+- Added persistent relay activity history in Room (command requests and observed state changes).
+- Added a dashboard history dialog with recent events and a clear-history action.
+- Added Room migration 2→3 to create indexed relay event storage without destructive migration.
+- History is capped to the latest 300 events in the observation query; older events remain stored until manually cleared or pruned.
 
 ## v1.4.0 changes
 
@@ -8,7 +15,7 @@ Android application foundation for dynamic multi-device ESP32 management.
 - Device communication sessions are serialized per device to avoid duplicate adapter creation when monitoring and user controls happen at the same time.
 - Network operations for different devices no longer share one global lock, so a slow broker does not block all other device sessions.
 - Communication sessions are removed when their Room device records disappear.
-- Version metadata updated to 1.4.0 (versionCode 5).
+- Version metadata updated to 1.4.0 (versionCode 6).
 
 ## Capabilities retained from v1.3.0
 
@@ -40,3 +47,10 @@ Android application foundation for dynamic multi-device ESP32 management.
 ## Build
 
 Open the project in Android Studio with JDK 17 and Android SDK 35, then run `gradle assembleDebug` (or import the project and use the Gradle task). The repository does not include a Gradle wrapper. CI workflow is configured to build a debug APK with Gradle 8.9.
+
+
+## v1.5.0 limitations
+
+- Command history records that the app submitted a command; it does not imply the physical relay changed. State-change history is recorded only when polling observes a different recognized state from a previously known state.
+- Events are local to the Android app and are removed when their device record is deleted.
+- Grouping by room and push notifications are not included in this release.
