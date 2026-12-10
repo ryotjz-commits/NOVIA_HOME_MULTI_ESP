@@ -1,6 +1,8 @@
+
 package com.noviahome.multiesp
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -13,43 +15,41 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-
-data class EspDevice(
-    val id: Int,
-    val name: String,
-    val location: String,
-    val protocol: String,
-    val relayCount: Int
-)
+import kotlinx.coroutines.launch
+import java.util.UUID
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
         setContent {
             NoviaApp()
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NoviaApp() {
+    val context = LocalContext.current
+    val database = remember {
+        DeviceDatabase.getDatabase(context)
+    }
+    val dao = remember {
+        database.deviceDao()
+    }
+
+    val scope = rememberCoroutineScope()
+
     var darkMode by remember { mutableStateOf(true) }
     var showDialog by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
 
-    var devices by remember {
-        mutableStateOf(
-            listOf(
-                EspDevice(
-                    1,
-                    "NOVIA HOME",
-                    "Rumah Utama",
-                    "BLYNK",
-                    4
-                )
-            )
-        )
-    }
+    // Mengambil data langsung dari Room
+    val devices by dao.observeAll()
+        .collectAsState(initial = emptyList())
 
     val colors = if (darkMode) {
         darkColorScheme()
@@ -81,7 +81,8 @@ fun NoviaApp() {
             },
             floatingActionButton = {
                 FloatingActionButton(
-                    onClick = { showDialog = true }
+                    onClick = { showDialog = true },
+                    enabled = devices.size < 10 && !saving
                 ) {
                     Icon(
                         Icons.Default.Add,
@@ -124,7 +125,9 @@ fun NoviaApp() {
                                 contentDescription = null,
                                 modifier = Modifier.size(48.dp)
                             )
+
                             Spacer(Modifier.height(12.dp))
+
                             Text("Belum ada perangkat ESP32")
                             Text("Tekan + untuk menambahkan perangkat")
                         }
@@ -133,12 +136,29 @@ fun NoviaApp() {
                     LazyColumn(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        items(devices, key = { it.id }) { device ->
+                        items(
+                            devices,
+                            key = { it.id }
+                        ) { device ->
+
                             DeviceCard(
                                 device = device,
                                 onDelete = {
-                                    devices = devices.filter {
-                                        it.id != device.id
+                                    scope.launch {
+                                        try {
+                                            dao.deleteById(device.id)
+                                            Toast.makeText(
+                                                context,
+                                                "Perangkat dihapus",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        } catch (e: Exception) {
+                                            Toast.makeText(
+                                                context,
+                                                "Gagal menghapus perangkat",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
                                     }
                                 }
                             )
@@ -150,20 +170,60 @@ fun NoviaApp() {
 
         if (showDialog) {
             AddDeviceDialog(
-                onDismiss = { showDialog = false },
+                onDismiss = {
+                    if (!saving) showDialog = false
+                },
                 onSave = { name, location, protocol, relayCount ->
-                    if (devices.size < 10) {
-                        val newId = (devices.maxOfOrNull { it.id } ?: 0) + 1
 
-                        devices = devices + EspDevice(
-                            newId,
-                            name,
-                            location,
-                            protocol,
-                            relayCount
-                        )
+                    if (!saving) {
+                        scope.launch {
+                            saving = true
+
+                            try {
+                                if (dao.count() >= 10) {
+                                    Toast.makeText(
+                                        context,
+                                        "Maksimal 10 perangkat",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                } else {
+                                    val relayNames = (1..relayCount)
+                                        .joinToString(",") {
+                                            "Relay $it"
+                                        }
+
+                                    val device = EspDeviceEntity(
+                                        deviceId = UUID.randomUUID()
+                                            .toString(),
+                                        name = name,
+                                        location = location,
+                                        protocol = protocol,
+                                        relayCount = relayCount,
+                                        relayNames = relayNames
+                                    )
+
+                                    dao.insert(device)
+
+                                    Toast.makeText(
+                                        context,
+                                        "Perangkat berhasil disimpan",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+
+                                showDialog = false
+
+                            } catch (e: Exception) {
+                                Toast.makeText(
+                                    context,
+                                    "Gagal menyimpan perangkat",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            } finally {
+                                saving = false
+                            }
+                        }
                     }
-                    showDialog = false
                 }
             )
         }
@@ -172,7 +232,7 @@ fun NoviaApp() {
 
 @Composable
 fun DeviceCard(
-    device: EspDevice,
+    device: EspDeviceEntity,
     onDelete: () -> Unit
 ) {
     Card(
@@ -185,10 +245,17 @@ fun DeviceCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    device.name,
-                    style = MaterialTheme.typography.titleLarge
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        device.name,
+                        style = MaterialTheme.typography.titleLarge
+                    )
+
+                    Text(
+                        device.location,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
 
                 Text(
                     device.protocol,
@@ -196,9 +263,11 @@ fun DeviceCard(
                 )
             }
 
-            Spacer(Modifier.height(8.dp))
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 12.dp)
+            )
 
-            Text("Lokasi: ${device.location}")
+            Text("ID: ${device.deviceId.take(8)}")
             Text("Jumlah relay: ${device.relayCount}")
 
             Spacer(Modifier.height(12.dp))
@@ -227,7 +296,9 @@ fun AddDeviceDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Tambah Perangkat ESP32") },
+        title = {
+            Text("Tambah Perangkat ESP32")
+        },
         text = {
             Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -242,7 +313,7 @@ fun AddDeviceDialog(
                 OutlinedTextField(
                     value = location,
                     onValueChange = { location = it },
-                    label = { Text("Lokasi") },
+                    label = { Text("Lokasi perangkat") },
                     singleLine = true
                 )
 
@@ -267,7 +338,7 @@ fun AddDeviceDialog(
                 OutlinedTextField(
                     value = relayCount,
                     onValueChange = {
-                        if (it.all(Char::isDigit)) {
+                        if (it.length <= 2 && it.all(Char::isDigit)) {
                             relayCount = it
                         }
                     },
