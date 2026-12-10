@@ -73,6 +73,9 @@ fun NoviaApp() {
 
     val devices by dao.observeAll()
         .collectAsState(initial = emptyList())
+    val eventDao = remember { DeviceDatabase.getDatabase(context).relayEventDao() }
+    val recentEvents by eventDao.observeRecent().collectAsState(initial = emptyList())
+    var showHistory by remember { mutableStateOf(false) }
 
     var darkMode by remember { mutableStateOf(true) }
     var editorOpen by remember { mutableStateOf(false) }
@@ -100,10 +103,19 @@ fun NoviaApp() {
                             .onSuccess { raw ->
                                 successfulReads++
                                 val normalized = raw.trim().lowercase()
-                                if (normalized in setOf("1", "true", "on", "high")) {
-                                    relayStates["${device.id}:$relayIndex"] = true
-                                } else if (normalized in setOf("0", "false", "off", "low")) {
-                                    relayStates["${device.id}:$relayIndex"] = false
+                                val key = "${device.id}:$relayIndex"
+                                val parsed = when (normalized) {
+                                    "1", "true", "on", "high" -> true
+                                    "0", "false", "off", "low" -> false
+                                    else -> null
+                                }
+                                if (parsed != null) {
+                                    val previous = relayStates[key]
+                                    relayStates[key] = parsed
+                                    if (previous != null && previous != parsed) {
+                                        val relayName = device.relayNames.split(',').getOrNull(relayIndex)?.trim().orEmpty().ifBlank { "Relay ${relayIndex + 1}" }
+                                        eventDao.insert(RelayEventEntity(deviceId = device.id, deviceName = device.name, relayIndex = relayIndex, relayName = relayName, eventType = "STATE_CHANGE", detail = if (parsed) "ON" else "OFF"))
+                                    }
                                 }
                             }
                             .onFailure { /* Keep polling remaining relays before evaluating this device. */ }
@@ -176,7 +188,10 @@ fun NoviaApp() {
 
                 Spacer(Modifier.height(6.dp))
 
-                Text("${devices.size} perangkat terdaftar")
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("${devices.size} perangkat terdaftar")
+                    TextButton(onClick = { showHistory = true }) { Text("RIWAYAT AKTIVITAS") }
+                }
 
                 Spacer(Modifier.height(16.dp))
 
@@ -214,6 +229,8 @@ fun NoviaApp() {
                                             relayBusy[stateKey] = true
                                             communication.setRelay(device, relayIndex, newValue)
                                                 .onSuccess {
+                                                    val relayName = device.relayNames.split(',').getOrNull(relayIndex)?.trim().orEmpty().ifBlank { "Relay ${relayIndex + 1}" }
+                                                    eventDao.insert(RelayEventEntity(deviceId = device.id, deviceName = device.name, relayIndex = relayIndex, relayName = relayName, eventType = "COMMAND", detail = if (newValue) "ON diminta" else "OFF diminta"))
                                                     Toast.makeText(context, "${device.name}: perintah terkirim; menunggu status aktual", Toast.LENGTH_SHORT).show()
                                                 }
                                                 .onFailure {
@@ -231,6 +248,7 @@ fun NoviaApp() {
                                     scope.launch {
                                         try {
                                             communication.disconnect(device.id)
+                                            eventDao.deleteForDevice(device.id)
                                             dao.deleteById(device.id)
                                             deviceConnectivity.remove(device.id)
                                             relayStates.keys.filter { it.startsWith("${device.id}:") }.forEach(relayStates::remove)
@@ -253,6 +271,28 @@ fun NoviaApp() {
                     }
                 }
             }
+        }
+
+        if (showHistory) {
+            AlertDialog(
+                onDismissRequest = { showHistory = false },
+                title = { Text("Riwayat aktivitas relay") },
+                text = {
+                    LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
+                        if (recentEvents.isEmpty()) item { Text("Belum ada aktivitas tercatat.") }
+                        items(recentEvents, key = { it.id }) { event ->
+                            Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                                Text("${event.deviceName} · ${event.relayName}", style = MaterialTheme.typography.titleSmall)
+                                Text("${event.eventType}: ${event.detail}", style = MaterialTheme.typography.bodySmall)
+                                Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(event.timestamp)), style = MaterialTheme.typography.labelSmall)
+                            }
+                            HorizontalDivider()
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { showHistory = false }) { Text("TUTUP") } },
+                dismissButton = { TextButton(onClick = { scope.launch { eventDao.deleteBefore(System.currentTimeMillis()); Toast.makeText(context, "Riwayat dibersihkan", Toast.LENGTH_SHORT).show() } }) { Text("BERSIHKAN") } }
+            )
         }
 
         if (editorOpen) {

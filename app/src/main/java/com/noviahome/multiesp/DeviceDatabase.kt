@@ -38,6 +38,29 @@ data class EspDeviceEntity(
     val createdAt: Long = System.currentTimeMillis()
 )
 
+@Entity(tableName = "relay_events", indices = [Index("deviceId"), Index("timestamp")])
+data class RelayEventEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val deviceId: Long,
+    val deviceName: String,
+    val relayIndex: Int,
+    val relayName: String,
+    val eventType: String,
+    val detail: String,
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+@Dao
+interface RelayEventDao {
+    @Insert suspend fun insert(event: RelayEventEntity)
+    @Query("SELECT * FROM relay_events ORDER BY timestamp DESC LIMIT 300")
+    fun observeRecent(): Flow<List<RelayEventEntity>>
+    @Query("DELETE FROM relay_events WHERE deviceId = :deviceId")
+    suspend fun deleteForDevice(deviceId: Long)
+    @Query("DELETE FROM relay_events WHERE timestamp < :before")
+    suspend fun deleteBefore(before: Long)
+}
+
 @Dao
 interface DeviceDao {
 
@@ -64,18 +87,27 @@ interface DeviceDao {
 }
 
 @Database(
-    entities = [EspDeviceEntity::class],
-    version = 2,
+    entities = [EspDeviceEntity::class, RelayEventEntity::class],
+    version = 3,
     exportSchema = false
 )
 abstract class DeviceDatabase : RoomDatabase() {
 
     abstract fun deviceDao(): DeviceDao
+    abstract fun relayEventDao(): RelayEventDao
 
     companion object {
         private val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE esp_devices ADD COLUMN monitoringIntervalSec INTEGER NOT NULL DEFAULT 5")
+            }
+        }
+
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS relay_events (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, deviceId INTEGER NOT NULL, deviceName TEXT NOT NULL, relayIndex INTEGER NOT NULL, relayName TEXT NOT NULL, eventType TEXT NOT NULL, detail TEXT NOT NULL, timestamp INTEGER NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_relay_events_deviceId ON relay_events(deviceId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_relay_events_timestamp ON relay_events(timestamp)")
             }
         }
 
@@ -88,7 +120,7 @@ abstract class DeviceDatabase : RoomDatabase() {
                     context.applicationContext,
                     DeviceDatabase::class.java,
                     "novia_multi_esp.db"
-                ).addMigrations(MIGRATION_1_2).build()
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
 
                 INSTANCE = instance
                 instance
