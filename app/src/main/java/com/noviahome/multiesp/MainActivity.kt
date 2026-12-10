@@ -79,17 +79,32 @@ fun NoviaApp() {
                     }
                 )
             },
-            floatingActionButton = {
-                FloatingActionButton(
-                    onClick = { showDialog = true },
-                    enabled = devices.size < 10 && !saving
-                ) {
-                    Icon(
-                        Icons.Default.Add,
-                        contentDescription = "Tambah perangkat"
-                    )
-                }
+            
+floatingActionButton = {
+    FloatingActionButton(
+        onClick = {
+            if (devices.size < 10 && !saving) {
+                showDialog = true
             }
+        },
+        containerColor = if (devices.size < 10 && !saving) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant
+        }
+    ) {
+        Icon(
+            imageVector = Icons.Default.Add,
+            contentDescription = "Tambah perangkat",
+            tint = if (devices.size < 10 && !saving) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            }
+        )
+    }
+}
+
         ) { padding ->
 
             Column(
