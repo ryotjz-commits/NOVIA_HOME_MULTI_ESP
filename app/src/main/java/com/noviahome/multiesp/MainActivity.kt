@@ -32,6 +32,7 @@ import com.noviahome.multiesp.protocol.DeviceCommunicationManager
 const val BLYNK = "BLYNK"
 const val MQTT_BROKER = "MQTT_BROKER"
 const val BLYNK_MQTT = "BLYNK_MQTT"
+const val BLYNK_MQTT_CONVERTER = "BLYNK_MQTT_CONVERTER"
 
 data class DeviceInput(
     val deviceId: String,
@@ -584,6 +585,7 @@ fun DeviceConfigDialog(
         when (protocol) {
             BLYNK -> token.isNotBlank() && pins.split(',').count { it.isNotBlank() } >= count
             BLYNK_MQTT -> token.isNotBlank() && host.isNotBlank() && pins.split(',').count { it.isNotBlank() } >= count
+            BLYNK_MQTT_CONVERTER -> token.isNotBlank() && host.isNotBlank() && pins.split(',').count { it.isNotBlank() } >= count && topics.split(',').count { row -> val parts = row.split('|'); parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank() } >= count
             MQTT_BROKER -> host.isNotBlank() && topics.split(',').count { it.contains('|') && it.substringBefore('|').isNotBlank() && it.substringAfter('|').isNotBlank() } >= count
             else -> false
         }
@@ -664,7 +666,7 @@ fun DeviceConfigDialog(
                     protocol = protocol,
                     onChange = {
                         protocol = it
-                        if (it == BLYNK_MQTT) {
+                        if (it == BLYNK_MQTT || it == BLYNK_MQTT_CONVERTER) {
                             if (host.isBlank()) host = "sgp1.blynk.cloud"
                             if (port == "1883") port = "8883"
                             if (username.isBlank()) username = "device"
@@ -698,8 +700,8 @@ fun DeviceConfigDialog(
                         )
                     }
 
-                    BLYNK_MQTT -> {
-                        ConfigSection("BLYNK MQTT DEVICE API")
+                    BLYNK_MQTT, BLYNK_MQTT_CONVERTER -> {
+                        ConfigSection(if (protocol == BLYNK_MQTT) "BLYNK MQTT DEVICE API" else "BLYNK MQTT DATA CONVERTER")
 
                         ConfigField(
                             host,
@@ -729,13 +731,14 @@ fun DeviceConfigDialog(
                             "Client ID"
                         )
 
-                        ConfigField(
-                            pins,
-                            { pins = it },
-                            "Nama Datastream Blynk (contoh Relay1,Relay2)"
-                        )
-
-                        Text("Blynk MQTT menggunakan ds/NamaDatastream dan downlink/ds/NamaDatastream. MQTT Topic kustom tidak digunakan pada mode ini.", style = MaterialTheme.typography.bodySmall)
+                        if (protocol == BLYNK_MQTT) {
+                            ConfigField(pins, { pins = it }, "Nama Datastream Blynk (contoh Relay1,Relay2)")
+                            Text("Mode standar memakai ds/NamaDatastream dan downlink/ds/NamaDatastream. Hindari dua sesi MQTT bersamaan memakai Auth Token perangkat yang sama.", style = MaterialTheme.typography.bodySmall)
+                        } else {
+                            ConfigField(pins, { pins = it }, "Virtual Pin Blynk untuk kontrol APK (V0,V1,V2,V3)")
+                            ConfigField(topics, { topics = it }, "Mapping relay: Datastream|topic-perintah (Relay1|novia/lampu1/set,...)")
+                            Text("ESP32 memakai MQTT Blynk + script Data Converter. APK memakai HTTPS API Blynk pada Virtual Pin. Converter meneruskan perubahan Datastream ke topic MQTT kustom. Isi satu mapping untuk setiap relay.", style = MaterialTheme.typography.bodySmall)
+                        }
                         TlsOption(tls) { tls = it }
                     }
 
@@ -895,6 +898,11 @@ fun ProtocolChoice(
             selected = protocol == BLYNK_MQTT,
             onClick = { onChange(BLYNK_MQTT) },
             label = { Text("Blynk MQTT Device API") }
+        )
+        FilterChip(
+            selected = protocol == BLYNK_MQTT_CONVERTER,
+            onClick = { onChange(BLYNK_MQTT_CONVERTER) },
+            label = { Text("Blynk MQTT Data Converter") }
         )
         FilterChip(
             selected = protocol == MQTT_BROKER,
