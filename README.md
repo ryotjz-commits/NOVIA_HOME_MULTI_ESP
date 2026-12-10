@@ -1,0 +1,42 @@
+# NOVIA HOME Multi-ESP — v1.4.0
+
+Android application foundation for dynamic multi-device ESP32 management.
+
+## v1.4.0 changes
+
+- MQTT adapters now use Paho's extended callback and restore subscriptions after automatic reconnect. This is required because both adapters use clean MQTT sessions.
+- Device communication sessions are serialized per device to avoid duplicate adapter creation when monitoring and user controls happen at the same time.
+- Network operations for different devices no longer share one global lock, so a slow broker does not block all other device sessions.
+- Communication sessions are removed when their Room device records disappear.
+- Version metadata updated to 1.4.0 (versionCode 5).
+
+## Capabilities retained from v1.3.0
+
+- Room-backed dynamic device registry without a hard-coded 10-device UI limit.
+- AES-GCM credential storage backed by Android Keystore.
+- Per-device protocol selection: Blynk Device HTTPS API, Blynk Device MQTT API, or standalone MQTT broker.
+- Individually editable relay names and per-relay Virtual Pin / MQTT topic mappings.
+- Dashboard relay ON/OFF controls. A command being accepted is not treated as confirmation of physical relay state.
+- Per-device monitoring interval and actual state parsing from recognized payloads (`1/0`, `true/false`, `on/off`, `high/low`).
+- MQTT 3.1.1, optional TLS for standalone broker, QoS 1 commands, and automatic reconnect.
+
+## Configuration mapping
+
+- Blynk HTTPS: one Virtual Pin per relay, e.g. `V0,V1,V2,V3`.
+- Blynk Device MQTT: one Blynk Datastream name per relay, e.g. `Relay1,Relay2`.
+- Standalone MQTT: comma-separated `command-topic|status-topic` pairs, one pair per relay.
+- MQTT command payloads sent by the app: `1` (ON), `0` (OFF).
+- Firmware must publish the resulting physical relay state to the configured status topic/datastream. Broker delivery acknowledgement alone is not physical-state confirmation.
+
+## Important limitations / test requirements
+
+- The connection indicator is inferred from successful relay-status reads; it is not a dedicated heartbeat or Last Will protocol.
+- MQTT subscriptions are restored after Paho automatic reconnect. Actual broker behavior still needs testing with the user's broker and ESP32 firmware.
+- Blynk Device MQTT uses username `device`, password = device Auth Token, TLS, and the configured server/port. Do not run two simultaneous MQTT client sessions using the same Blynk device Auth Token.
+- Blynk server/region configuration must match the user's Blynk device region.
+- Monitoring currently runs while the Android application process is active. It is not a guaranteed always-on background service.
+- Physical relay behavior, network stability, and credential handling must be tested on real hardware before production use.
+
+## Build
+
+Open the project in Android Studio with JDK 17 and Android SDK 35, then run `gradle assembleDebug` (or import the project and use the Gradle task). The repository does not include a Gradle wrapper. CI workflow is configured to build a debug APK with Gradle 8.9.
