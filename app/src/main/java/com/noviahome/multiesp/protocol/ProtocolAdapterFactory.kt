@@ -2,6 +2,7 @@ package com.noviahome.multiesp.protocol
 
 import com.noviahome.multiesp.BLYNK
 import com.noviahome.multiesp.BLYNK_MQTT
+import com.noviahome.multiesp.BLYNK_MQTT_CONVERTER
 import com.noviahome.multiesp.MQTT_BROKER
 import com.noviahome.multiesp.EspDeviceEntity
 import com.noviahome.multiesp.SecureStorage
@@ -31,6 +32,7 @@ object ProtocolAdapterFactory {
             protocol = device.protocol,
             relayMappings = relayMappings,
             blynkToken = token,
+            blynkServer = if (device.protocol == BLYNK_MQTT_CONVERTER) "https://${device.mqttHost}" else "https://blynk.cloud",
             mqttHost = if (device.protocol == BLYNK_MQTT && device.mqttHost.isBlank()) "blynk.cloud" else device.mqttHost,
             mqttPort = if (device.protocol == BLYNK_MQTT && device.mqttPort == 1883) 8883 else device.mqttPort,
             mqttUsername = if (device.protocol == BLYNK_MQTT && device.mqttUsername.isBlank()) "device" else device.mqttUsername,
@@ -41,6 +43,7 @@ object ProtocolAdapterFactory {
         return when (device.protocol) {
             BLYNK -> BlynkHttpAdapter(config)
             BLYNK_MQTT -> BlynkMqttAdapter(config)
+            BLYNK_MQTT_CONVERTER -> BlynkHttpAdapter(config)
             MQTT_BROKER -> MqttBrokerAdapter(config)
             else -> error("Protokol tidak dikenal: ${device.protocol}")
         }
