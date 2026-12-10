@@ -72,3 +72,11 @@ Open the project in Android Studio with JDK 17 and Android SDK 35, then run `gra
 - Command history records that the app submitted a command; it does not imply the physical relay changed. State-change history is recorded only when polling observes a different recognized state from a previously known state.
 - Events are local to the Android app and are removed when their device record is deleted.
 - Grouping by room and push notifications are not included in this release.
+
+## v1.6.1 – Blynk MQTT Data Converter form fix
+
+- Converter mode now validates the APK's HTTPS Virtual Pins as V0, V1, V2, V3 (one per relay).
+- The custom MQTT mapping field is optional because the APK's Converter mode uses Blynk HTTPS API; the Data Converter script in Blynk Console performs Datastream-to-custom-topic mapping.
+- Selecting Converter mode keeps/defaults the Virtual Pin list to V0..Vn rather than replacing it with Relay1..RelayN.
+- The device form displays a specific validation hint when a required field is missing, instead of leaving SIMPAN disabled without explanation.
+- Blynk region host defaults to sgp1.blynk.cloud, port 8883 and TLS enabled.
