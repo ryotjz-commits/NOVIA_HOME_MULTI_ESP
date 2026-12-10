@@ -16,7 +16,7 @@ class MqttBrokerAdapter(private val config: DeviceConnectionConfig) : ProtocolAd
     private val lastValues = mutableMapOf<Int, String>()
 
     override suspend fun connect(): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatching<Unit> {
             require(config.mqttHost.isNotBlank()) { "MQTT Broker belum diisi" }
             val scheme = if (config.mqttTls) "ssl" else "tcp"
             val uri = "$scheme://${config.mqttHost}:${config.mqttPort}"
@@ -60,11 +60,12 @@ class MqttBrokerAdapter(private val config: DeviceConnectionConfig) : ProtocolAd
             if (!latch.await(12, TimeUnit.SECONDS)) error("Timeout koneksi MQTT")
             failure.get()?.let { throw it }
             client = mqtt
+            Unit
         }
     }
 
     override suspend fun publish(relayIndex: Int, value: Boolean): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatching<Unit> {
             val mqtt = client?.takeIf { it.isConnected } ?: error("MQTT belum terhubung")
             val topic = config.relayMappings.getOrNull(relayIndex)?.mqttCommandTopic
                 ?: error("Topic relay tidak ditemukan")
@@ -78,6 +79,7 @@ class MqttBrokerAdapter(private val config: DeviceConnectionConfig) : ProtocolAd
             })
             if (!latch.await(8, TimeUnit.SECONDS)) error("Timeout publish MQTT")
             failure.get()?.let { throw it }
+            Unit
         }
     }
 

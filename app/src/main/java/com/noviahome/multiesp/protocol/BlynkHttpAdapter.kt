@@ -9,19 +9,21 @@ import java.net.URLEncoder
 /** Blynk Cloud Device HTTPS API adapter. */
 class BlynkHttpAdapter(private val config: DeviceConnectionConfig) : ProtocolAdapter {
     override suspend fun connect(): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatching<Unit> {
             require(config.blynkToken.isNotBlank()) { "Blynk Auth Token belum diisi" }
             require(config.blynkServer.startsWith("https://")) { "Blynk server harus HTTPS" }
             config.relayMappings.firstOrNull()?.blynkVirtualPin?.takeIf(String::isNotBlank)?.let { request("get", it) }
+            Unit
         }
     }
 
     override suspend fun publish(relayIndex: Int, value: Boolean): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatching<Unit> {
             val pin = config.relayMappings.getOrNull(relayIndex)?.blynkVirtualPin
                 ?: error("Virtual Pin relay ${relayIndex + 1} belum dikonfigurasi")
             require(pin.isNotBlank()) { "Virtual Pin relay ${relayIndex + 1} kosong" }
             request("update", pin, if (value) "1" else "0")
+            Unit
         }
     }
 
