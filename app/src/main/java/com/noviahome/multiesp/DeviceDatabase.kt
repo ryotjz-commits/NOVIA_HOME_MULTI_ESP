@@ -3,6 +3,7 @@ package com.noviahome.multiesp
 
 import android.content.Context
 import androidx.room.*
+import androidx.room.migration.Migration
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "esp_devices")
@@ -32,6 +33,7 @@ data class EspDeviceEntity(
     val mqttClientId: String = "",
     val mqttTls: Boolean = false,
     val mqttTopics: String = "",
+    val monitoringIntervalSec: Int = 5,
 
     val createdAt: Long = System.currentTimeMillis()
 )
@@ -63,7 +65,7 @@ interface DeviceDao {
 
 @Database(
     entities = [EspDeviceEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class DeviceDatabase : RoomDatabase() {
@@ -71,6 +73,12 @@ abstract class DeviceDatabase : RoomDatabase() {
     abstract fun deviceDao(): DeviceDao
 
     companion object {
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE esp_devices ADD COLUMN monitoringIntervalSec INTEGER NOT NULL DEFAULT 5")
+            }
+        }
+
         @Volatile
         private var INSTANCE: DeviceDatabase? = null
 
@@ -80,7 +88,7 @@ abstract class DeviceDatabase : RoomDatabase() {
                     context.applicationContext,
                     DeviceDatabase::class.java,
                     "novia_multi_esp.db"
-                ).build()
+                ).addMigrations(MIGRATION_1_2).build()
 
                 INSTANCE = instance
                 instance

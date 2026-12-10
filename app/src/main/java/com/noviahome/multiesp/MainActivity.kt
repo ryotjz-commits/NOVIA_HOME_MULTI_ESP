@@ -1,6 +1,7 @@
 package com.noviahome.multiesp
 
 import android.os.Bundle
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -23,11 +24,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import java.util.UUID
+import com.noviahome.multiesp.protocol.DeviceCommunicationManager
 
-private const val BLYNK = "BLYNK"
-private const val MQTT_BROKER = "MQTT_BROKER"
-private const val BLYNK_MQTT = "BLYNK_MQTT"
+const val BLYNK = "BLYNK"
+const val MQTT_BROKER = "MQTT_BROKER"
+const val BLYNK_MQTT = "BLYNK_MQTT"
 
 data class DeviceInput(
     val deviceId: String,
@@ -44,7 +48,8 @@ data class DeviceInput(
     val mqttPassword: String,
     val mqttClientId: String,
     val mqttTls: Boolean,
-    val mqttTopics: String
+    val mqttTopics: String,
+    val monitoringIntervalSec: Int
 )
 
 class MainActivity : ComponentActivity() {
@@ -75,6 +80,40 @@ fun NoviaApp() {
         mutableStateOf<EspDeviceEntity?>(null)
     }
     var saving by remember { mutableStateOf(false) }
+    val communication = remember { DeviceCommunicationManager() }
+    val relayStates = remember { mutableStateMapOf<String, Boolean>() }
+    val relayBusy = remember { mutableStateMapOf<String, Boolean>() }
+    val deviceConnectivity = remember { mutableStateMapOf<Long, Boolean>() }
+
+    LaunchedEffect(devices.map { it.id to it.monitoringIntervalSec }) {
+        communication.retainDevices(devices.map { it.id }.toSet())
+        val lastPoll = mutableMapOf<Long, Long>()
+        while (isActive) {
+            val now = SystemClock.elapsedRealtime()
+            devices.forEach { device ->
+                val intervalMs = device.monitoringIntervalSec.coerceIn(1, 3600) * 1000L
+                if (now - (lastPoll[device.id] ?: 0L) >= intervalMs) {
+                    lastPoll[device.id] = now
+                    var successfulReads = 0
+                    (0 until device.relayCount).forEach { relayIndex ->
+                        communication.readRelay(device, relayIndex)
+                            .onSuccess { raw ->
+                                successfulReads++
+                                val normalized = raw.trim().lowercase()
+                                if (normalized in setOf("1", "true", "on", "high")) {
+                                    relayStates["${device.id}:$relayIndex"] = true
+                                } else if (normalized in setOf("0", "false", "off", "low")) {
+                                    relayStates["${device.id}:$relayIndex"] = false
+                                }
+                            }
+                            .onFailure { /* Keep polling remaining relays before evaluating this device. */ }
+                    }
+                    deviceConnectivity[device.id] = successfulReads > 0
+                }
+            }
+            delay(1000)
+        }
+    }
 
     val colors = if (darkMode) {
         darkColorScheme()
@@ -109,16 +148,12 @@ fun NoviaApp() {
             floatingActionButton = {
                 FloatingActionButton(
                     onClick = {
-                        if (devices.size < 10 && !saving) {
+                        if (!saving) {
                             editingDevice = null
                             editorOpen = true
                         }
                     },
-                    containerColor = if (devices.size < 10) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceVariant
-                    }
+                    containerColor = MaterialTheme.colorScheme.primaryContainer
                 ) {
                     Icon(
                         Icons.Default.Add,
@@ -141,7 +176,7 @@ fun NoviaApp() {
 
                 Spacer(Modifier.height(6.dp))
 
-                Text("${devices.size} / 10 perangkat terdaftar")
+                Text("${devices.size} perangkat terdaftar")
 
                 Spacer(Modifier.height(16.dp))
 
@@ -170,6 +205,24 @@ fun NoviaApp() {
                         items(devices, key = { it.id }) { device ->
                             DeviceCard(
                                 device = device,
+                                relayStates = relayStates.filterKeys { it.startsWith("${device.id}:") },
+                                online = deviceConnectivity[device.id],
+                                onRelayToggle = { relayIndex, newValue ->
+                                    val stateKey = "${device.id}:$relayIndex"
+                                    if (relayBusy[stateKey] != true) {
+                                        scope.launch {
+                                            relayBusy[stateKey] = true
+                                            communication.setRelay(device, relayIndex, newValue)
+                                                .onSuccess {
+                                                    Toast.makeText(context, "${device.name}: perintah terkirim; menunggu status aktual", Toast.LENGTH_SHORT).show()
+                                                }
+                                                .onFailure {
+                                                    Toast.makeText(context, "Gagal mengirim: ${it.message}", Toast.LENGTH_LONG).show()
+                                                }
+                                            relayBusy[stateKey] = false
+                                        }
+                                    }
+                                },
                                 onEdit = {
                                     editingDevice = device
                                     editorOpen = true
@@ -177,7 +230,10 @@ fun NoviaApp() {
                                 onDelete = {
                                     scope.launch {
                                         try {
+                                            communication.disconnect(device.id)
                                             dao.deleteById(device.id)
+                                            deviceConnectivity.remove(device.id)
+                                            relayStates.keys.filter { it.startsWith("${device.id}:") }.forEach(relayStates::remove)
                                             Toast.makeText(
                                                 context,
                                                 "Perangkat dihapus",
@@ -212,15 +268,7 @@ fun NoviaApp() {
 
                         try {
                             val existing = editingDevice
-
-                            if (existing == null && dao.count() >= 10) {
-                                Toast.makeText(
-                                    context,
-                                    "Maksimal 10 perangkat",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                                return@launch
-                            }
+                            if (existing != null) communication.disconnect(existing.id)
 
                             val entity = EspDeviceEntity(
                                 id = existing?.id ?: 0L,
@@ -250,7 +298,8 @@ fun NoviaApp() {
 
                                 mqttClientId = input.mqttClientId,
                                 mqttTls = input.mqttTls,
-                                mqttTopics = input.mqttTopics
+                                mqttTopics = input.mqttTopics,
+                                monitoringIntervalSec = input.monitoringIntervalSec
                             )
 
                             if (existing == null) {
@@ -286,6 +335,9 @@ fun NoviaApp() {
 @Composable
 fun DeviceCard(
     device: EspDeviceEntity,
+    relayStates: Map<String, Boolean>,
+    online: Boolean?,
+    onRelayToggle: (Int, Boolean) -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -311,19 +363,34 @@ fun DeviceCard(
                     )
                 }
 
-                AssistChip(
-                    onClick = {},
-                    label = {
-                        Text(
-                            when (device.protocol) {
-                                BLYNK -> "BLYNK"
-                                MQTT_BROKER -> "MQTT"
-                                BLYNK_MQTT -> "BLYNK MQTT"
-                                else -> device.protocol
-                            }
-                        )
-                    }
-                )
+                Column(horizontalAlignment = Alignment.End) {
+                    AssistChip(
+                        onClick = {},
+                        label = {
+                            Text(
+                                when (device.protocol) {
+                                    BLYNK -> "BLYNK HTTPS"
+                                    MQTT_BROKER -> "MQTT"
+                                    BLYNK_MQTT -> "BLYNK MQTT"
+                                    else -> device.protocol
+                                }
+                            )
+                        }
+                    )
+                    Text(
+                        when (online) {
+                            true -> "ONLINE"
+                            false -> "GAGAL BACA STATUS"
+                            null -> "BELUM DICEK"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = when (online) {
+                            true -> MaterialTheme.colorScheme.primary
+                            false -> MaterialTheme.colorScheme.error
+                            null -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
             }
 
             HorizontalDivider(
@@ -332,6 +399,32 @@ fun DeviceCard(
 
             Text("ID: ${device.deviceId.take(8)}")
             Text("Jumlah relay: ${device.relayCount}")
+            Spacer(Modifier.height(8.dp))
+            (0 until device.relayCount).forEach { index ->
+                val relayName = device.relayNames.split(',').getOrNull(index)?.trim()
+                    ?.takeIf { it.isNotBlank() } ?: "Relay ${index + 1}"
+                val key = "${device.id}:$index"
+                val known = relayStates.containsKey(key)
+                val isOn = relayStates[key] ?: false
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(relayName, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            if (!known) "Menunggu status aktual dari perangkat"
+                            else "Status aktual: ${if (isOn) "ON" else "OFF"}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilledTonalButton(onClick = { onRelayToggle(index, true) }) { Text("ON") }
+                        OutlinedButton(onClick = { onRelayToggle(index, false) }) { Text("OFF") }
+                    }
+                }
+            }
 
             Spacer(Modifier.height(12.dp))
 
@@ -382,8 +475,8 @@ fun DeviceConfigDialog(
 
     var relayNames by remember(old?.id) {
         mutableStateOf(
-            old?.relayNames
-                ?: "Lampu Ruang Tamu,Lampu Kamar,Kipas,Pompa Air"
+            (old?.relayNames ?: "Lampu Ruang Tamu,Lampu Kamar,Kipas,Pompa Air")
+                .split(',').map { it.trim() }
         )
     }
 
@@ -434,19 +527,26 @@ fun DeviceConfigDialog(
     var topics by remember(old?.id) {
         mutableStateOf(old?.mqttTopics ?: "")
     }
+    var monitoringInterval by remember(old?.id) {
+        mutableStateOf((old?.monitoringIntervalSec ?: 5).toString())
+    }
 
     val count = relayCount.toIntOrNull() ?: 0
     val validPort = port.toIntOrNull()
+    val validMonitoringInterval = monitoringInterval.toIntOrNull()
 
     val isValid = name.isNotBlank() &&
         count in 1..32 &&
         validPort != null &&
         validPort in 1..65535 &&
+        validMonitoringInterval != null && validMonitoringInterval in 1..3600 &&
         deviceId.isNotBlank() &&
-        (
-            protocol == BLYNK ||
-            host.isNotBlank()
-        )
+        when (protocol) {
+            BLYNK -> token.isNotBlank() && pins.split(',').count { it.isNotBlank() } >= count
+            BLYNK_MQTT -> token.isNotBlank() && host.isNotBlank() && pins.split(',').count { it.isNotBlank() } >= count
+            MQTT_BROKER -> host.isNotBlank() && topics.split(',').count { it.contains('|') && it.substringBefore('|').isNotBlank() && it.substringAfter('|').isNotBlank() } >= count
+            else -> false
+        }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -499,23 +599,45 @@ fun DeviceConfigDialog(
                     number = true
                 )
 
-                ConfigField(
-                    relayNames,
-                    { relayNames = it },
-                    "Nama relay (pisahkan dengan koma)"
-                )
+                ConfigSection("NAMA SETIAP RELAY")
+                if (count in 1..32) {
+                    repeat(count) { index ->
+                        val currentName = relayNames.getOrNull(index)?.takeIf { it.isNotBlank() } ?: "Relay ${index + 1}"
+                        ConfigField(
+                            currentName,
+                            { value ->
+                                val updated = relayNames.toMutableList()
+                                while (updated.size <= index) updated.add("Relay ${updated.size + 1}")
+                                updated[index] = value
+                                relayNames = updated
+                            },
+                            "Nama Relay ${index + 1}"
+                        )
+                    }
+                } else {
+                    Text("Masukkan jumlah relay antara 1 dan 32 untuk mengatur nama masing-masing.", style = MaterialTheme.typography.bodySmall)
+                }
 
                 ConfigSection("PROTOKOL KONEKSI")
 
                 ProtocolChoice(
                     protocol = protocol,
-                    onChange = { protocol = it }
+                    onChange = {
+                        protocol = it
+                        if (it == BLYNK_MQTT) {
+                            if (host.isBlank()) host = "sgp1.blynk.cloud"
+                            if (port == "1883") port = "8883"
+                            if (username.isBlank()) username = "device"
+                            if (pins == "V0,V1,V2,V3") pins = (0 until (relayCount.toIntOrNull() ?: 4)).joinToString(",") { "Relay${it + 1}" }
+                            tls = true
+                        }
+                    }
                 )
 
                 when (protocol) {
 
                     BLYNK -> {
-                        ConfigSection("BLYNK LEGACY V4.5")
+                        ConfigSection("BLYNK CLOUD HTTPS API")
 
                         ConfigField(
                             token,
@@ -531,7 +653,7 @@ fun DeviceConfigDialog(
                         )
 
                         Text(
-                            "Mode kompatibilitas untuk NOVIA HOME V4.5 lama.",
+                            "APK memakai Device HTTPS API resmi Blynk untuk membaca dan memperbarui datastream.",
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -542,7 +664,7 @@ fun DeviceConfigDialog(
                         ConfigField(
                             host,
                             { host = it },
-                            "Blynk MQTT Server"
+                            "Blynk MQTT Regional Server (contoh sgp1.blynk.cloud)"
                         )
 
                         ConfigField(
@@ -552,11 +674,7 @@ fun DeviceConfigDialog(
                             number = true
                         )
 
-                        ConfigField(
-                            username,
-                            { username = it },
-                            "MQTT Username"
-                        )
+                        Text("Username resmi Blynk: device (otomatis).", style = MaterialTheme.typography.bodySmall)
 
                         ConfigField(
                             token,
@@ -572,11 +690,12 @@ fun DeviceConfigDialog(
                         )
 
                         ConfigField(
-                            topics,
-                            { topics = it },
-                            "MQTT Topics / Datastream Mapping"
+                            pins,
+                            { pins = it },
+                            "Nama Datastream Blynk (contoh Relay1,Relay2)"
                         )
 
+                        Text("Blynk MQTT menggunakan ds/NamaDatastream dan downlink/ds/NamaDatastream. MQTT Topic kustom tidak digunakan pada mode ini.", style = MaterialTheme.typography.bodySmall)
                         TlsOption(tls) { tls = it }
                     }
 
@@ -620,16 +739,23 @@ fun DeviceConfigDialog(
                         ConfigField(
                             topics,
                             { topics = it },
-                            "Topic kontrol dan status"
+                            "Topic per relay: cmd/relay1|state/relay1, cmd/relay2|state/relay2"
                         )
                     }
                 }
 
+                ConfigSection("MONITORING")
+                ConfigField(
+                    monitoringInterval,
+                    { value -> if (value.length <= 4 && value.all(Char::isDigit)) monitoringInterval = value },
+                    "Interval monitoring (detik, 1–3600)",
+                    number = true
+                )
+
                 ConfigSection("INFORMASI")
 
                 Text(
-                    "Token dan password akan dienkripsi sebelum disimpan. " +
-                        "Pengaturan ini belum mengaktifkan koneksi perangkat.",
+                    "Token dan password dienkripsi sebelum disimpan. Untuk MQTT, isi mapping setiap relay dengan format topic/perintah|topic/status. Koneksi dan kontrol perangkat disiapkan melalui Protocol Adapter Engine.",
                     style = MaterialTheme.typography.bodySmall
                 )
             }
@@ -645,7 +771,9 @@ fun DeviceConfigDialog(
                             location = location.trim(),
                             protocol = protocol,
                             relayCount = count,
-                            relayNames = relayNames.trim(),
+                            relayNames = (0 until count).joinToString(",") { index ->
+                                relayNames.getOrNull(index)?.trim()?.takeIf { it.isNotBlank() } ?: "Relay ${index + 1}"
+                            },
                             blynkToken = token,
                             blynkVirtualPins = pins.trim(),
                             mqttHost = host.trim(),
@@ -654,7 +782,8 @@ fun DeviceConfigDialog(
                             mqttPassword = password,
                             mqttClientId = clientId.trim(),
                             mqttTls = tls,
-                            mqttTopics = topics.trim()
+                            mqttTopics = topics.trim(),
+                            monitoringIntervalSec = validMonitoringInterval ?: 5
                         )
                     )
                 }
@@ -719,7 +848,7 @@ fun ProtocolChoice(
         FilterChip(
             selected = protocol == BLYNK,
             onClick = { onChange(BLYNK) },
-            label = { Text("Blynk Legacy V4.5") }
+            label = { Text("Blynk Cloud HTTPS API") }
         )
 
         FilterChip(
