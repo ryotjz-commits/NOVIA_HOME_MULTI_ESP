@@ -585,7 +585,10 @@ fun DeviceConfigDialog(
         when (protocol) {
             BLYNK -> token.isNotBlank() && pins.split(',').count { it.isNotBlank() } >= count
             BLYNK_MQTT -> token.isNotBlank() && host.isNotBlank() && pins.split(',').count { it.isNotBlank() } >= count
-            BLYNK_MQTT_CONVERTER -> token.isNotBlank() && host.isNotBlank() && pins.split(',').count { it.isNotBlank() } >= count && topics.split(',').count { row -> val parts = row.split('|'); parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank() } >= count
+            // Converter mode uses HTTPS API for relay control. The custom MQTT topics
+            // are configured in Blynk Data Converter, not consumed by this APK adapter.
+            // Keep the mapping field optional so an informational mapping cannot block save.
+            BLYNK_MQTT_CONVERTER -> token.isNotBlank() && host.isNotBlank() && pins.split(',').map { it.trim() }.count { it.matches(Regex("(?i)^v\\d+$")) } >= count
             MQTT_BROKER -> host.isNotBlank() && topics.split(',').count { it.contains('|') && it.substringBefore('|').isNotBlank() && it.substringAfter('|').isNotBlank() } >= count
             else -> false
         }
@@ -670,7 +673,12 @@ fun DeviceConfigDialog(
                             if (host.isBlank()) host = "sgp1.blynk.cloud"
                             if (port == "1883") port = "8883"
                             if (username.isBlank()) username = "device"
-                            if (pins == "V0,V1,V2,V3") pins = (0 until (relayCount.toIntOrNull() ?: 4)).joinToString(",") { "Relay${it + 1}" }
+                            if (it == BLYNK_MQTT && (pins.isBlank() || pins == "V0,V1,V2,V3")) {
+                                pins = (0 until (relayCount.toIntOrNull() ?: 4)).joinToString(",") { "Relay${it + 1}" }
+                            }
+                            if (it == BLYNK_MQTT_CONVERTER && pins.isBlank()) {
+                                pins = (0 until (relayCount.toIntOrNull() ?: 4)).joinToString(",") { "V$it" }
+                            }
                             tls = true
                         }
                     }
@@ -736,8 +744,8 @@ fun DeviceConfigDialog(
                             Text("Mode standar memakai ds/NamaDatastream dan downlink/ds/NamaDatastream. Hindari dua sesi MQTT bersamaan memakai Auth Token perangkat yang sama.", style = MaterialTheme.typography.bodySmall)
                         } else {
                             ConfigField(pins, { pins = it }, "Virtual Pin Blynk untuk kontrol APK (V0,V1,V2,V3)")
-                            ConfigField(topics, { topics = it }, "Mapping relay: Datastream|topic-perintah (Relay1|novia/lampu1/set,...)")
-                            Text("ESP32 memakai MQTT Blynk + script Data Converter. APK memakai HTTPS API Blynk pada Virtual Pin. Converter meneruskan perubahan Datastream ke topic MQTT kustom. Isi satu mapping untuk setiap relay.", style = MaterialTheme.typography.bodySmall)
+                            ConfigField(topics, { topics = it }, "Catatan mapping Converter (opsional)")
+                            Text("APK mengontrol dan membaca relay melalui Blynk HTTPS API pada Virtual Pin V0–V3. ESP32 memakai MQTT Data Converter. Pemetaan Datastream ke topic MQTT dilakukan oleh script Converter di Blynk Console; kolom catatan mapping di atas tidak dipakai untuk koneksi APK dan boleh dikosongkan.", style = MaterialTheme.typography.bodySmall)
                         }
                         TlsOption(tls) { tls = it }
                     }
@@ -787,6 +795,27 @@ fun DeviceConfigDialog(
                     }
                 }
 
+                if (!isValid) {
+                    val reason = when {
+                        name.isBlank() -> "Nama perangkat wajib diisi."
+                        count !in 1..32 -> "Jumlah relay harus 1–32."
+                        validPort == null || validPort !in 1..65535 -> "Port harus 1–65535."
+                        validMonitoringInterval == null || validMonitoringInterval !in 1..3600 -> "Interval monitoring harus 1–3600 detik."
+                        deviceId.isBlank() -> "Device ID tidak boleh kosong."
+                        protocol == BLYNK_MQTT_CONVERTER && token.isBlank() -> "Blynk Auth Token wajib diisi."
+                        protocol == BLYNK_MQTT_CONVERTER && host.isBlank() -> "Host Blynk wajib diisi (sgp1.blynk.cloud)."
+                        protocol == BLYNK_MQTT_CONVERTER && pins.split(',').map { it.trim() }.count { it.matches(Regex("(?i)^v\\d+$")) } < count -> "Isi minimal $count Virtual Pin valid: V0,V1,V2,V3."
+                        protocol == BLYNK && token.isBlank() -> "Blynk Auth Token wajib diisi."
+                        protocol == BLYNK && pins.split(',').count { it.isNotBlank() } < count -> "Virtual Pin belum lengkap."
+                        protocol == BLYNK_MQTT && (token.isBlank() || host.isBlank()) -> "Host dan Auth Token Blynk wajib diisi."
+                        protocol == BLYNK_MQTT && pins.split(',').count { it.isNotBlank() } < count -> "Nama Datastream belum lengkap."
+                        protocol == MQTT_BROKER && host.isBlank() -> "Host MQTT wajib diisi."
+                        protocol == MQTT_BROKER -> "Mapping topic MQTT belum lengkap."
+                        else -> "Periksa kembali kolom wajib."
+                    }
+                    Text(reason, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+
                 ConfigSection("MONITORING")
                 ConfigField(
                     monitoringInterval,
@@ -798,7 +827,7 @@ fun DeviceConfigDialog(
                 ConfigSection("INFORMASI")
 
                 Text(
-                    "Token dan password dienkripsi sebelum disimpan. Untuk MQTT, isi mapping setiap relay dengan format topic/perintah|topic/status. Koneksi dan kontrol perangkat disiapkan melalui Protocol Adapter Engine.",
+                    "Token dan password dienkripsi sebelum disimpan. Untuk Blynk Data Converter, APK menggunakan HTTPS API dan Virtual Pin; pemetaan topic MQTT dikelola oleh script Converter di Blynk Console.",
                     style = MaterialTheme.typography.bodySmall
                 )
             }
