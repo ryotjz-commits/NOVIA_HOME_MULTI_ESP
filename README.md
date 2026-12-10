@@ -1,4 +1,4 @@
-# NOVIA HOME Multi-ESP — v1.5.0
+# NOVIA HOME Multi-ESP — v1.6.0
 
 Android application foundation for dynamic multi-device ESP32 management.
 
@@ -8,6 +8,14 @@ Android application foundation for dynamic multi-device ESP32 management.
 - Added a dashboard history dialog with recent events and a clear-history action.
 - Added Room migration 2→3 to create indexed relay event storage without destructive migration.
 - History is capped to the latest 300 events in the observation query; older events remain stored until manually cleared or pruned.
+
+## v1.6.0 changes
+
+- Added a distinct **Blynk MQTT Data Converter** configuration mode.
+- In converter mode, ESP32 uses Blynk MQTT credentials and custom converter topics, while Android uses Blynk Device HTTPS API for datastream control/readback. This avoids opening a second MQTT session with the same device Auth Token.
+- Converter mapping is stored per relay in `mqttTopics` as `DatastreamName|commandTopic` pairs; `blynkVirtualPins` stores the corresponding Virtual Pins used by the app's HTTPS API.
+- The selected regional host is also used as the HTTPS API host in converter mode.
+- Standard Blynk MQTT Device API and standalone MQTT remain separate modes.
 
 ## v1.4.0 changes
 
@@ -21,7 +29,7 @@ Android application foundation for dynamic multi-device ESP32 management.
 
 - Room-backed dynamic device registry without a hard-coded 10-device UI limit.
 - AES-GCM credential storage backed by Android Keystore.
-- Per-device protocol selection: Blynk Device HTTPS API, Blynk Device MQTT API, or standalone MQTT broker.
+- Per-device protocol selection: Blynk Device HTTPS API, Blynk Device MQTT API, Blynk MQTT Data Converter, or standalone MQTT broker.
 - Individually editable relay names and per-relay Virtual Pin / MQTT topic mappings.
 - Dashboard relay ON/OFF controls. A command being accepted is not treated as confirmation of physical relay state.
 - Per-device monitoring interval and actual state parsing from recognized payloads (`1/0`, `true/false`, `on/off`, `high/low`).
@@ -31,6 +39,7 @@ Android application foundation for dynamic multi-device ESP32 management.
 
 - Blynk HTTPS: one Virtual Pin per relay, e.g. `V0,V1,V2,V3`.
 - Blynk Device MQTT: one Blynk Datastream name per relay, e.g. `Relay1,Relay2`.
+- Blynk MQTT Data Converter: Virtual Pins per relay for APK HTTPS access, plus `DatastreamName|commandTopic` mapping per relay for the cloud converter.
 - Standalone MQTT: comma-separated `command-topic|status-topic` pairs, one pair per relay.
 - MQTT command payloads sent by the app: `1` (ON), `0` (OFF).
 - Firmware must publish the resulting physical relay state to the configured status topic/datastream. Broker delivery acknowledgement alone is not physical-state confirmation.
@@ -48,6 +57,15 @@ Android application foundation for dynamic multi-device ESP32 management.
 
 Open the project in Android Studio with JDK 17 and Android SDK 35, then run `gradle assembleDebug` (or import the project and use the Gradle task). The repository does not include a Gradle wrapper. CI workflow is configured to build a debug APK with Gradle 8.9.
 
+
+## v1.6.0 limitations
+
+- Converter mode assumes the user's Blynk Data Converter script updates the configured datastreams and publishes matching custom command topics. The APK does not execute the converter script.
+- ESP32 firmware must publish actual relay state through the converter uplink topic; the app reads the corresponding Blynk Virtual Pin.
+- The uplink JSON topic and JSON field mapping remain configured in the Blynk Console script and ESP32 firmware, not in the APK.
+- Example converter mapping for the four relays from the supplied script: `Lampu Luar|novia/lampu1/set,lampu tengah|novia/lampu2/set,Lampu kamar|novia/lampu3/set,Kipas Angin|novia/kipas/set`; Virtual Pins might be `V0,V1,V2,V3` only if those are the pins assigned to the corresponding Blynk datastreams.
+- Example uplink JSON topic `novia/status` and fields `l1`, `l2`, `l3`, `k1` remain defined in the user's converter script/ESP32 firmware.
+- Build and physical-device integration must be verified in CI and on hardware.
 
 ## v1.5.0 limitations
 
