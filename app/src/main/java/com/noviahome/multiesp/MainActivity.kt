@@ -488,7 +488,7 @@ fun NoviaApp() {
                 title = { Text("Hapus Perangkat?", fontWeight = FontWeight.Bold) },
                 text = {
                     Text(
-                        "Perangkat "${target.name}" dan riwayat aktivitasnya akan dihapus permanen dari aplikasi.",
+                        "Perangkat \"${target.name}\" dan riwayat aktivitasnya akan dihapus permanen dari aplikasi.",
                         style = MaterialTheme.typography.bodyMedium
                     )
                 },
