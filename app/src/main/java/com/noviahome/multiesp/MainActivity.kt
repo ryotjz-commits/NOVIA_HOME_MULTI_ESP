@@ -23,6 +23,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -181,6 +182,7 @@ fun NoviaApp() {
     }
     var saving by remember { mutableStateOf(false) }
     var devicePendingDelete by remember { mutableStateOf<EspDeviceEntity?>(null) }
+    var selectedDeviceId by remember { mutableStateOf<Long?>(null) }
 
     val communication = remember { DeviceCommunicationManager() }
     val relayStates = remember { mutableStateMapOf<String, Boolean>() }
@@ -256,6 +258,15 @@ fun NoviaApp() {
     val onlineDevices = remember(devices, deviceConnectivity.toMap()) {
         devices.count { deviceConnectivity[it.id] == true }
     }
+    val selectedDevice = devices.firstOrNull { it.id == selectedDeviceId } ?: devices.firstOrNull()
+    val selectedDeviceIndex = devices.indexOfFirst { it.id == selectedDevice?.id }.coerceAtLeast(0)
+    val dashboardListState = rememberLazyListState()
+
+    LaunchedEffect(devices, selectedDeviceId) {
+        if (devices.isNotEmpty() && devices.none { it.id == selectedDeviceId }) {
+            selectedDeviceId = devices.last().id
+        }
+    }
 
     MaterialTheme(colorScheme = colors) {
         ModalNavigationDrawer(
@@ -266,21 +277,70 @@ fun NoviaApp() {
                     modifier = Modifier.width(292.dp),
                     drawerContainerColor = MaterialTheme.colorScheme.surface
                 ) {
-                    Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                        Text("NOVIA HOME", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
-                        Text("MULTI-ESP SMART CONTROLLER", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(vertical = 12.dp)
+                    ) {
+                        item {
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+                                Text("NOVIA HOME", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+                                Text("MULTI-ESP SMART CONTROLLER", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            NavigationDrawerItem(
+                                icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                                label = { Text("Tambah ESP") },
+                                selected = false,
+                                onClick = {
+                                    scope.launch { drawerState.close() }
+                                    if (!saving) { editingDevice = null; editorOpen = true }
+                                },
+                                modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                            )
+                            if (devices.isNotEmpty()) {
+                                Text(
+                                    "PERANGKAT",
+                                    modifier = Modifier.padding(start = 28.dp, top = 18.dp, bottom = 8.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        items(devices, key = { "drawer-${it.id}" }) { device ->
+                            val isSelected = selectedDeviceId == device.id
+                            NavigationDrawerItem(
+                                icon = {
+                                    Icon(
+                                        Icons.Default.Memory,
+                                        contentDescription = null,
+                                        tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                label = {
+                                    Column {
+                                        Text(device.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            device.location.ifBlank { device.protocol },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                },
+                                selected = isSelected,
+                                onClick = {
+                                    selectedDeviceId = device.id
+                                    scope.launch {
+                                        drawerState.close()
+                                        dashboardListState.animateScrollToItem(1)
+                                    }
+                                },
+                                modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                            )
+                        }
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    NavigationDrawerItem(
-                        icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                        label = { Text("Tambah ESP") },
-                        selected = false,
-                        onClick = {
-                            scope.launch { drawerState.close() }
-                            if (!saving) { editingDevice = null; editorOpen = true }
-                        },
-                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                    )
                 }
             }
         ) {
@@ -370,73 +430,90 @@ fun NoviaApp() {
                 }
             },
         ) { padding ->
-
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
-                    .padding(horizontal = 16.dp)
             ) {
-                Spacer(Modifier.height(12.dp))
-
-                // Summary Telemetry Banner
-                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    DashboardSummaryHeader(
-                        modifier = Modifier.fillMaxWidth(0.94f),
-                        totalDevices = devices.size,
-                        onlineDevices = onlineDevices,
-                        activeRelays = activeRelays,
-                        totalRelays = totalRelays
-                    )
-                }
-
-                Spacer(Modifier.height(16.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "Perangkat Terdaftar",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                    )
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                if (devices.isNotEmpty()) {
+                    ScrollableTabRow(
+                        selectedTabIndex = selectedDeviceIndex,
+                        edgePadding = 16.dp,
+                        containerColor = MaterialTheme.colorScheme.background,
+                        contentColor = MaterialTheme.colorScheme.primary,
+                        divider = {}
                     ) {
-                        Text(
-                            "${devices.size} Unit",
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
+                        devices.forEachIndexed { index, device ->
+                            Tab(
+                                selected = index == selectedDeviceIndex,
+                                onClick = {
+                                    selectedDeviceId = device.id
+                                    scope.launch { dashboardListState.animateScrollToItem(1) }
+                                },
+                                text = {
+                                    Text(
+                                        device.name,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            )
+                        }
                     }
                 }
 
-                Spacer(Modifier.height(12.dp))
-
-                if (devices.isEmpty()) {
-                    EmptyDeviceState(
-                        onAddClick = {
-                            if (!saving) {
-                                editingDevice = null
-                                editorOpen = true
+                LazyColumn(
+                    state = dashboardListState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    item(key = "device-heading") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Perangkat Terdaftar",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                            ) {
+                                Text(
+                                    "${devices.size} Unit",
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
                             }
                         }
-                    )
-                } else {
-                    LazyColumn(
-                        contentPadding = PaddingValues(bottom = 88.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        items(devices, key = { it.id }) { device ->
+                    }
+
+                    if (selectedDevice == null) {
+                        item(key = "empty-device-state") {
+                            EmptyDeviceState(
+                                onAddClick = {
+                                    if (!saving) {
+                                        editingDevice = null
+                                        editorOpen = true
+                                    }
+                                }
+                            )
+                        }
+                    } else {
+                        item(key = "selected-device-card-${selectedDevice.id}") {
                             DeviceCard(
-                                device = device,
-                                relayStates = relayStates.filterKeys { it.startsWith("${device.id}:") },
-                                relayBusy = relayBusy.filterKeys { it.startsWith("${device.id}:") },
-                                online = deviceConnectivity[device.id],
+                                device = selectedDevice,
+                                relayStates = relayStates.filterKeys { it.startsWith("${selectedDevice.id}:") },
+                                relayBusy = relayBusy.filterKeys { it.startsWith("${selectedDevice.id}:") },
+                                online = deviceConnectivity[selectedDevice.id],
                                 onRelayToggle = { relayIndex, newValue ->
+                                    val device = selectedDevice
                                     val stateKey = "${device.id}:$relayIndex"
                                     if (relayBusy[stateKey] != true) {
                                         scope.launch {
@@ -472,14 +549,26 @@ fun NoviaApp() {
                                     }
                                 },
                                 onEdit = {
-                                    editingDevice = device
+                                    editingDevice = selectedDevice
                                     editorOpen = true
                                 },
                                 onDelete = {
-                                    devicePendingDelete = device
+                                    devicePendingDelete = selectedDevice
                                 }
                             )
                         }
+                    }
+
+                    // System summary intentionally follows the device card so it scrolls away.
+                    item(key = "system-summary") {
+                        Spacer(Modifier.height(4.dp))
+                        DashboardSummaryHeader(
+                            modifier = Modifier.fillMaxWidth(0.94f).padding(bottom = 4.dp),
+                            totalDevices = devices.size,
+                            onlineDevices = onlineDevices,
+                            activeRelays = activeRelays,
+                            totalRelays = totalRelays
+                        )
                     }
                 }
             }
@@ -587,9 +676,10 @@ fun NoviaApp() {
                             )
 
                             if (existing == null) {
-                                dao.insert(entity)
+                                selectedDeviceId = dao.insert(entity)
                             } else {
                                 dao.update(entity)
+                                selectedDeviceId = existing.id
                             }
 
                             Toast.makeText(
@@ -643,7 +733,7 @@ private fun DashboardSummaryHeader(
                         )
                     )
                 )
-                .padding(16.dp)
+                 .padding(horizontal = 12.dp, vertical = 9.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -653,18 +743,14 @@ private fun DashboardSummaryHeader(
                 Column {
                     Text(
                         "Ringkasan Sistem",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                     )
-                    Text(
-                        "Pemantauan real-time multi-node ESP32",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+
                 }
 
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(8.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -704,13 +790,13 @@ private fun StatChipCard(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(28.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(accentColor.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center
@@ -719,17 +805,17 @@ private fun StatChipCard(
                     icon,
                     contentDescription = null,
                     tint = accentColor,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(15.dp)
                 )
             }
             Column {
                 Text(
                     value,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                 )
                 Text(
                     label,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
