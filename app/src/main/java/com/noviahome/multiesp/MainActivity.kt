@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Schedule
@@ -243,6 +244,8 @@ fun NoviaApp() {
     }
 
     val colors = if (darkMode) PremiumDarkColors else PremiumLightColors
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+
 
     val totalRelays = remember(devices) { devices.sumOf { it.relayCount } }
     val activeRelays = remember(devices, relayStates.toMap()) {
@@ -255,6 +258,32 @@ fun NoviaApp() {
     }
 
     MaterialTheme(colorScheme = colors) {
+        ModalNavigationDrawer(
+            drawerState = drawerState,
+            gesturesEnabled = true,
+            drawerContent = {
+                ModalDrawerSheet(
+                    modifier = Modifier.width(292.dp),
+                    drawerContainerColor = MaterialTheme.colorScheme.surface
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(20.dp)) {
+                        Text("NOVIA HOME", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+                        Text("MULTI-ESP SMART CONTROLLER", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    NavigationDrawerItem(
+                        icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                        label = { Text("Tambah ESP") },
+                        selected = false,
+                        onClick = {
+                            scope.launch { drawerState.close() }
+                            if (!saving) { editingDevice = null; editorOpen = true }
+                        },
+                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                    )
+                }
+            }
+        ) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
@@ -263,6 +292,11 @@ fun NoviaApp() {
                     shadowElevation = 2.dp
                 ) {
                     TopAppBar(
+                        navigationIcon = {
+                            IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                                Icon(Icons.Default.Menu, contentDescription = "Buka menu")
+                            }
+                        },
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = Color.Transparent
                         ),
@@ -335,31 +369,6 @@ fun NoviaApp() {
                     )
                 }
             },
-            floatingActionButton = {
-                ExtendedFloatingActionButton(
-                    onClick = {
-                        if (!saving) {
-                            editingDevice = null
-                            editorOpen = true
-                        }
-                    },
-                    shape = RoundedCornerShape(16.dp),
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    icon = {
-                        Icon(
-                            Icons.Default.Add,
-                            contentDescription = "Tambah perangkat"
-                        )
-                    },
-                    text = {
-                        Text(
-                            "Tambah ESP",
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                )
-            }
         ) { padding ->
 
             Column(
@@ -371,12 +380,15 @@ fun NoviaApp() {
                 Spacer(Modifier.height(12.dp))
 
                 // Summary Telemetry Banner
-                DashboardSummaryHeader(
-                    totalDevices = devices.size,
-                    onlineDevices = onlineDevices,
-                    activeRelays = activeRelays,
-                    totalRelays = totalRelays
-                )
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    DashboardSummaryHeader(
+                        modifier = Modifier.fillMaxWidth(0.94f),
+                        totalDevices = devices.size,
+                        onlineDevices = onlineDevices,
+                        activeRelays = activeRelays,
+                        totalRelays = totalRelays
+                    )
+                }
 
                 Spacer(Modifier.height(16.dp))
 
@@ -471,6 +483,7 @@ fun NoviaApp() {
                     }
                 }
             }
+        }
         }
 
         // Delete Confirmation Dialog
@@ -605,12 +618,14 @@ fun NoviaApp() {
 
 @Composable
 private fun DashboardSummaryHeader(
+    modifier: Modifier = Modifier,
     totalDevices: Int,
     onlineDevices: Int,
     activeRelays: Int,
     totalRelays: Int
 ) {
     Surface(
+        modifier = modifier,
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -1172,52 +1187,24 @@ private fun RelayControlRow(
 
             Spacer(Modifier.width(8.dp))
 
-            if (isBusy) {
-                CircularProgressIndicator(
-                    modifier = Modifier
-                        .padding(horizontal = 18.dp)
-                        .size(22.dp),
-                    strokeWidth = 2.5.dp
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Switch(
+                    checked = known && isOn,
+                    onCheckedChange = { enabled ->
+                        if (enabled) onTurnOn() else onTurnOff()
+                    },
+                    enabled = !isBusy,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onSecondary,
+                        checkedTrackColor = MaterialTheme.colorScheme.secondary,
+                        uncheckedThumbColor = MaterialTheme.colorScheme.outline,
+                        uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant
+                    )
                 )
-            } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Button(
-                        onClick = onTurnOn,
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (known && isOn) {
-                                MaterialTheme.colorScheme.secondary
-                            } else {
-                                MaterialTheme.colorScheme.primary
-                            },
-                            contentColor = if (known && isOn) {
-                                MaterialTheme.colorScheme.onSecondary
-                            } else {
-                                MaterialTheme.colorScheme.onPrimary
-                            }
-                        ),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                        modifier = Modifier.height(36.dp)
-                    ) {
-                        Text("ON", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
-                    }
-
-                    OutlinedButton(
-                        onClick = onTurnOff,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(
-                            1.dp,
-                            if (known && !isOn) {
-                                MaterialTheme.colorScheme.outline
-                            } else {
-                                MaterialTheme.colorScheme.outlineVariant
-                            }
-                        ),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier.height(36.dp)
-                    ) {
-                        Text("OFF", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
-                    }
+                if (isBusy) {
+                    Text("Mengirim", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                } else {
+                    Text(if (known && isOn) "ON" else "OFF", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = if (known && isOn) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
