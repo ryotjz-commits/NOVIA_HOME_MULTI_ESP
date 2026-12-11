@@ -1,8 +1,8 @@
 package com.noviahome.multiesp.protocol
 
 import com.noviahome.multiesp.BLYNK
-import com.noviahome.multiesp.BLYNK_MQTT
 import com.noviahome.multiesp.BLYNK_MQTT_CONVERTER
+import com.noviahome.multiesp.BLYNK_MQTT
 import com.noviahome.multiesp.MQTT_BROKER
 import com.noviahome.multiesp.EspDeviceEntity
 import com.noviahome.multiesp.SecureStorage
@@ -41,9 +41,10 @@ object ProtocolAdapterFactory {
             mqttTls = device.mqttTls || device.protocol == BLYNK_MQTT
         )
         return when (device.protocol) {
-            BLYNK -> BlynkHttpAdapter(config)
-            BLYNK_MQTT, BLYNK_MQTT_CONVERTER, MQTT_BROKER -> error(
-                "Koneksi MQTT telah dinonaktifkan. Edit perangkat, pilih Blynk Cloud HTTPS API, lalu simpan untuk migrasi."
+            BLYNK, BLYNK_MQTT_CONVERTER -> BlynkHttpAdapter(config)
+            BLYNK_MQTT, MQTT_BROKER -> error(
+                "Perangkat ini masih memakai konfigurasi MQTT lama. Buka Pengaturan Perangkat, " +
+                    "pilih Blynk Cloud HTTPS API, periksa Virtual Pin V0–V3, lalu simpan."
             )
             else -> error("Protokol tidak dikenal: ${device.protocol}")
         }
