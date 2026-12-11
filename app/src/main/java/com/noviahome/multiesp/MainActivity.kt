@@ -375,8 +375,7 @@ fun NoviaApp() {
                     totalDevices = devices.size,
                     onlineDevices = onlineDevices,
                     activeRelays = activeRelays,
-                    totalRelays = totalRelays,
-                    onHistoryClick = { showHistory = true }
+                    totalRelays = totalRelays
                 )
 
                 Spacer(Modifier.height(16.dp))
@@ -609,8 +608,7 @@ private fun DashboardSummaryHeader(
     totalDevices: Int,
     onlineDevices: Int,
     activeRelays: Int,
-    totalRelays: Int,
-    onHistoryClick: () -> Unit
+    totalRelays: Int
 ) {
     Surface(
         shape = RoundedCornerShape(20.dp),
@@ -648,19 +646,7 @@ private fun DashboardSummaryHeader(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                OutlinedButton(
-                    onClick = onHistoryClick,
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Icon(
-                        Icons.Default.History,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text("Log", style = MaterialTheme.typography.labelMedium)
-                }
+
             }
 
             Spacer(Modifier.height(14.dp))
@@ -1039,18 +1025,15 @@ fun DeviceCard(
                         Text("Hapus", style = MaterialTheme.typography.labelMedium)
                     }
 
-                    FilledTonalButton(
+                    FilledTonalIconButton(
                         onClick = onEdit,
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        shape = RoundedCornerShape(10.dp)
                     ) {
                         Icon(
                             Icons.Default.Settings,
-                            contentDescription = "Pengaturan",
-                            modifier = Modifier.size(16.dp)
+                            contentDescription = "Atur perangkat",
+                            modifier = Modifier.size(20.dp)
                         )
-                        Spacer(Modifier.width(4.dp))
-                        Text("Atur", style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
