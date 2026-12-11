@@ -334,7 +334,7 @@ fun NoviaApp() {
                                     selectedDeviceId = device.id
                                     scope.launch {
                                         drawerState.close()
-                                        dashboardListState.animateScrollToItem(1)
+                                        dashboardListState.animateScrollToItem(2)
                                     }
                                 },
                                 modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
@@ -448,7 +448,7 @@ fun NoviaApp() {
                                 selected = index == selectedDeviceIndex,
                                 onClick = {
                                     selectedDeviceId = device.id
-                                    scope.launch { dashboardListState.animateScrollToItem(1) }
+                                    scope.launch { dashboardListState.animateScrollToItem(2) }
                                 },
                                 text = {
                                     Text(
@@ -470,6 +470,18 @@ fun NoviaApp() {
                     contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
+                    // Compact system summary stays at the top, above device cards.
+                    item(key = "system-summary") {
+                        Spacer(Modifier.height(4.dp))
+                        DashboardSummaryHeader(
+                            modifier = Modifier.fillMaxWidth(0.94f).padding(bottom = 4.dp),
+                            totalDevices = devices.size,
+                            onlineDevices = onlineDevices,
+                            activeRelays = activeRelays,
+                            totalRelays = totalRelays
+                        )
+                    }
+
                     item(key = "device-heading") {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -559,17 +571,6 @@ fun NoviaApp() {
                         }
                     }
 
-                    // System summary intentionally follows the device card so it scrolls away.
-                    item(key = "system-summary") {
-                        Spacer(Modifier.height(4.dp))
-                        DashboardSummaryHeader(
-                            modifier = Modifier.fillMaxWidth(0.94f).padding(bottom = 4.dp),
-                            totalDevices = devices.size,
-                            onlineDevices = onlineDevices,
-                            activeRelays = activeRelays,
-                            totalRelays = totalRelays
-                        )
-                    }
                 }
             }
         }
