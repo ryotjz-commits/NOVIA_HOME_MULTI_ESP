@@ -42,9 +42,9 @@ object ProtocolAdapterFactory {
         )
         return when (device.protocol) {
             BLYNK -> BlynkHttpAdapter(config)
-            BLYNK_MQTT -> BlynkMqttAdapter(config)
-            BLYNK_MQTT_CONVERTER -> BlynkHttpAdapter(config)
-            MQTT_BROKER -> MqttBrokerAdapter(config)
+            BLYNK_MQTT, BLYNK_MQTT_CONVERTER, MQTT_BROKER -> error(
+                "Koneksi MQTT telah dinonaktifkan. Edit perangkat, pilih Blynk Cloud HTTPS API, lalu simpan untuk migrasi."
+            )
             else -> error("Protokol tidak dikenal: ${device.protocol}")
         }
     }
