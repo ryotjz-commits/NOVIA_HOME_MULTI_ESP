@@ -861,7 +861,7 @@ private fun EmptyDeviceState(onAddClick: () -> Unit) {
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                "Tambahkan node ESP32 pertama Anda untuk mulai mengontrol relay melalui Blynk Cloud HTTPS API.",
+                "Tambahkan node ESP32 pertama Anda untuk mulai mengontrol relay melalui Blynk HTTPS, Blynk MQTT, atau Broker Mandiri.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -1031,8 +1031,9 @@ fun DeviceCard(
                         Text(
                             when (device.protocol) {
                                 BLYNK -> "BLYNK HTTPS"
-                                MQTT_BROKER, BLYNK_MQTT, BLYNK_MQTT_CONVERTER -> "MIGRASI HTTPS"
-                                else -> device.protocol
+                                MQTT_BROKER, BLYNK_MQTT -> "MIGRASI HTTPS"
+                                BLYNK_MQTT_CONVERTER -> "BLYNK HTTPS"
+                                else -> "HTTPS DIPERLUKAN"
                             },
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
@@ -1419,7 +1420,7 @@ fun DeviceConfigDialog(
     }
 
     var protocol by remember(old?.id) {
-        mutableStateOf(if (old == null || old.protocol == BLYNK) BLYNK else BLYNK)
+        mutableStateOf(BLYNK)
     }
 
     var relayCount by remember(old?.id) {
@@ -1444,7 +1445,11 @@ fun DeviceConfigDialog(
     }
 
     var pins by remember(old?.id) {
-        mutableStateOf(old?.blynkVirtualPins ?: "V0,V1,V2,V3")
+        mutableStateOf(
+            old?.blynkVirtualPins?.takeIf { value ->
+                value.split(',').all { it.trim().matches(Regex("(?i)^v\\d+$")) }
+            } ?: "V0,V1,V2,V3"
+        )
     }
 
     var host by remember(old?.id) {
@@ -1581,6 +1586,13 @@ fun DeviceConfigDialog(
                 }
 
                 ConfigSection("PROTOKOL KONEKSI")
+                if (old != null && old.protocol != BLYNK && old.protocol != BLYNK_MQTT_CONVERTER) {
+                    InfoNoteCard(
+                        "Perangkat ini tersimpan dengan konfigurasi MQTT lama. Pilihan MQTT sudah dinonaktifkan. " +
+                            "Masukkan Auth Token Blynk dan pastikan Virtual Pin relay benar (misalnya V0,V1,V2,V3), " +
+                            "kemudian simpan untuk migrasi ke HTTPS API."
+                    )
+                }
 
                 ProtocolChoice(
                     protocol = protocol,
@@ -1797,7 +1809,7 @@ fun DeviceConfigDialog(
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            "Token Blynk dienkripsi AES-256 GCM sebelum disimpan. Komunikasi aplikasi menggunakan Blynk Device HTTPS API dan Virtual Pin; koneksi MQTT dinonaktifkan.",
+                            "Token dan password dienkripsi AES-256 GCM sebelum disimpan. Untuk Blynk Data Converter, APK menggunakan HTTPS API dan Virtual Pin; pemetaan topic MQTT dikelola oleh script Converter di Blynk Console.",
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -1921,8 +1933,8 @@ fun ProtocolChoice(
     protocol: String,
     onChange: (String) -> Unit
 ) {
-    // MQTT options are intentionally disabled. Legacy constants remain only
-    // so existing Room records can still be read and migrated when edited.
+    // MQTT choices are intentionally retired from the UI. Legacy values remain
+    // in the Room schema only so existing installations can be migrated safely.
     val options = listOf(BLYNK to "Blynk Cloud HTTPS API")
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { (key, label) ->
