@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "NOVIA_HOME_MULTI_ESP"
+rootProject.name = "N2_SMART_MULTI_ESP"
 include(":app")

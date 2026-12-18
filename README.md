@@ -1,4 +1,4 @@
-# NOVIA HOME Multi-ESP — v1.6.0
+# N2 Smart Multi-ESP — v1.6.0
 
 Android application foundation for dynamic multi-device ESP32 management.
 
