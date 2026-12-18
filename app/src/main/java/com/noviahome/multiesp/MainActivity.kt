@@ -283,7 +283,7 @@ fun NoviaApp() {
                     ) {
                         item {
                             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
-                                Text("NOVIA HOME", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+                                Text("N2 Smart", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
                                 Text("MULTI-ESP SMART CONTROLLER", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -388,7 +388,7 @@ fun NoviaApp() {
                                 }
                                 Column {
                                     Text(
-                                        "NOVIA HOME",
+                                        "N2 Smart",
                                         style = MaterialTheme.typography.titleMedium.copy(
                                             fontWeight = FontWeight.Bold,
                                             letterSpacing = 0.8.sp
