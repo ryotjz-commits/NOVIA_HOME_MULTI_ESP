@@ -1,5 +1,5 @@
 
-name: NOVIA HOME Multi-ESP APK Build
+name: N2 Smart Multi-ESP APK Build
 
 on:
   workflow_dispatch:
@@ -45,7 +45,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: NOVIA-HOME-MULTI-ESP-APK
+          name: N2-SMART-MULTI-ESP-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
