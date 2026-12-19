@@ -482,7 +482,7 @@ fun NoviaApp() {
                         containerColor = MaterialTheme.colorScheme.background,
                         divider = {}
                     ) {
-                        listOf("Kontrol", "Timer", "Jadwal", "Monitoring").forEachIndexed { index, label ->
+                        listOf("Saklar", "Kontrol", "Timer", "Jadwal", "Monitoring").forEachIndexed { index, label ->
                             Tab(selected = selectedSection == index, onClick = { selectedSection = index }, text = { Text(label) })
                         }
                     }
@@ -496,7 +496,7 @@ fun NoviaApp() {
                     contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    if (selectedSection == 0) {
+                    if (selectedSection == 1) {
                         // System overview belongs to the Kontrol tab; monitoring has its own tab.
                         item(key = "system-summary") {
                             Spacer(Modifier.height(4.dp))
@@ -534,6 +534,29 @@ fun NoviaApp() {
                             )
                         }
                     } else if (selectedSection == 0) {
+                        item(key = "simple-switches-${selectedDevice.id}") {
+                            SimpleSwitchPanel(
+                                device = selectedDevice,
+                                relayStates = relayStates,
+                                relayBusy = relayBusy,
+                                onRelayToggle = { relayIndex, newValue ->
+                                    val device = selectedDevice
+                                    val stateKey = "${device.id}:$relayIndex"
+                                    if (relayBusy[stateKey] != true) scope.launch {
+                                        relayBusy[stateKey] = true
+                                        communication.setRelay(device, relayIndex, newValue)
+                                            .onSuccess {
+                                                val relayName = device.relayNames.split(',').getOrNull(relayIndex)?.trim().orEmpty().ifBlank { "Relay ${relayIndex + 1}" }
+                                                eventDao.insert(RelayEventEntity(deviceId = device.id, deviceName = device.name, relayIndex = relayIndex, relayName = relayName, eventType = "COMMAND", detail = if (newValue) "ON diminta" else "OFF diminta"))
+                                                Toast.makeText(context, "${device.name}: perintah terkirim", Toast.LENGTH_SHORT).show()
+                                            }
+                                            .onFailure { Toast.makeText(context, "Gagal mengirim: ${it.message}", Toast.LENGTH_LONG).show() }
+                                        relayBusy[stateKey] = false
+                                    }
+                                }
+                            )
+                        }
+                    } else if (selectedSection == 1) {
                         item(key = "selected-device-card-${selectedDevice.id}") {
                             DeviceCard(
                                 device = selectedDevice,
@@ -591,7 +614,7 @@ fun NoviaApp() {
                                 }
                             )
                         }
-                    } else if (selectedSection == 3) {
+                    } else if (selectedSection == 4) {
                         item(key = "monitoring-${selectedDevice.id}") {
                             DeviceMonitoringPanel(
                                 device = selectedDevice,
@@ -611,7 +634,7 @@ fun NoviaApp() {
                         item(key = "automation-${selectedDevice.id}-$selectedSection") {
                             AutomationPanel(
                                 device = selectedDevice,
-                                section = selectedSection,
+                                section = selectedSection - 1,
                                 communication = communication,
                                 timerDeadlines = timerDeadlines,
                                 timerTargets = timerTargets,
@@ -1229,6 +1252,33 @@ private fun EmptyDeviceState(onAddClick: () -> Unit) {
                 Spacer(Modifier.width(8.dp))
                 Text("Tambah Perangkat Sekarang")
             }
+        }
+    }
+}
+
+@Composable
+private fun SimpleSwitchPanel(
+    device: EspDeviceEntity,
+    relayStates: Map<String, Boolean>,
+    relayBusy: Map<String, Boolean>,
+    onRelayToggle: (Int, Boolean) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Saklar Relay", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text("Kontrol ON/OFF langsung", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        repeat(device.relayCount) { index ->
+            val key = "${device.id}:$index"
+            val known = relayStates.containsKey(key)
+            val name = device.relayNames.split(',').getOrNull(index)?.trim().orEmpty().ifBlank { "Channel ${index + 1}" }
+            RelayControlRow(
+                index = index,
+                relayName = name,
+                known = known,
+                isOn = relayStates[key] == true,
+                isBusy = relayBusy[key] == true,
+                onTurnOn = { onRelayToggle(index, true) },
+                onTurnOff = { onRelayToggle(index, false) }
+            )
         }
     }
 }
