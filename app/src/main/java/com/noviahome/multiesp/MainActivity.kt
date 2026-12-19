@@ -472,7 +472,7 @@ fun NoviaApp() {
                         containerColor = MaterialTheme.colorScheme.background,
                         divider = {}
                     ) {
-                        listOf("Kontrol", "Timer", "Jadwal").forEachIndexed { index, label ->
+                        listOf("Kontrol", "Timer", "Jadwal", "Monitoring").forEachIndexed { index, label ->
                             Tab(selected = selectedSection == index, onClick = { selectedSection = index }, text = { Text(label) })
                         }
                     }
@@ -486,50 +486,28 @@ fun NoviaApp() {
                     contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    // Compact system summary stays at the top, above device cards.
-                    item(key = "system-summary") {
-                        Spacer(Modifier.height(4.dp))
-                        DashboardSummaryHeader(
-                            modifier = Modifier.fillMaxWidth(0.94f).padding(bottom = 4.dp),
-                            totalDevices = devices.size,
-                            onlineDevices = onlineDevices,
-                            activeRelays = activeRelays,
-                            totalRelays = totalRelays
-                        )
-                    }
-
-                    if (selectedDevice != null) {
-                        item(key = "monitoring-${selectedDevice.id}") {
-                            DeviceMonitoringPanel(
-                                device = selectedDevice,
-                                online = deviceConnectivity[selectedDevice.id],
-                                lastPollMillis = deviceLastPoll[selectedDevice.id],
-                                relayCount = selectedDevice.relayCount,
-                                knownRelayCount = (0 until selectedDevice.relayCount).count { relayStates.containsKey("${selectedDevice.id}:$it") }
+                    if (selectedSection == 0) {
+                        // System overview belongs to the Kontrol tab; monitoring has its own tab.
+                        item(key = "system-summary") {
+                            Spacer(Modifier.height(4.dp))
+                            DashboardSummaryHeader(
+                                modifier = Modifier.fillMaxWidth(0.94f).padding(bottom = 4.dp),
+                                totalDevices = devices.size,
+                                onlineDevices = onlineDevices,
+                                activeRelays = activeRelays,
+                                totalRelays = totalRelays
                             )
                         }
-                    }
-
-                    item(key = "device-heading") {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                "Perangkat Terdaftar",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                            )
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                        item(key = "device-heading") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    "${devices.size} Unit",
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
+                                Text("Perangkat Terdaftar", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)) {
+                                    Text("${devices.size} Unit", modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                }
                             }
                         }
                     }
@@ -595,6 +573,16 @@ fun NoviaApp() {
                                 onDelete = {
                                     devicePendingDelete = selectedDevice
                                 }
+                            )
+                        }
+                    } else if (selectedSection == 3) {
+                        item(key = "monitoring-${selectedDevice.id}") {
+                            DeviceMonitoringPanel(
+                                device = selectedDevice,
+                                online = deviceConnectivity[selectedDevice.id],
+                                lastPollMillis = deviceLastPoll[selectedDevice.id],
+                                relayCount = selectedDevice.relayCount,
+                                knownRelayCount = (0 until selectedDevice.relayCount).count { relayStates.containsKey("${selectedDevice.id}:$it") }
                             )
                         }
                     } else {
@@ -842,6 +830,15 @@ private fun AutomationPanel(
     val onTimes = remember(device.id) { mutableStateListOf("08:00", "08:00", "08:00", "08:00") }
     val offTimes = remember(device.id) { mutableStateListOf("17:00", "17:00", "17:00", "17:00") }
     val enabled = remember(device.id) { mutableStateListOf(false, false, false, false) }
+    // Local countdown starts after the ESP32 accepts a timer command.
+    val timerDeadlines = remember(device.id) { mutableStateMapOf<Int, Long>() }
+    var clockNow by remember(device.id) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(device.id) {
+        while (isActive) {
+            clockNow = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
 
     LaunchedEffect(device.id, section) {
         if (section == 2 && (device.protocol == BLYNK || device.protocol == BLYNK_MQTT_CONVERTER)) {
@@ -871,6 +868,21 @@ private fun AutomationPanel(
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("${channelName} • Channel ${index + 1}", fontWeight = FontWeight.Bold)
                     if (section == 1) {
+                        val remaining = ((timerDeadlines[index] ?: 0L) - clockNow).coerceAtLeast(0L) / 1000L
+                        val timerRunning = (timerDeadlines[index] ?: 0L) > clockNow
+                        if (!timerRunning && timerDeadlines.containsKey(index)) timerDeadlines.remove(index)
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = (if (timerRunning) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.surfaceVariant).copy(alpha = 0.18f)
+                        ) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(if (timerRunning) "TIMER AKTIF" else "TIMER NONAKTIF", color = if (timerRunning) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                                    Text(if (timerRunning) "Aksi akhir: ${if (targets[index]) "ON" else "OFF"}" else "Belum ada timer berjalan", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text(if (timerRunning) formatCountdown(remaining) else "—:—:—", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            }
+                        }
                         OutlinedTextField(
                             value = durations[index], onValueChange = { v -> durations[index] = v.filter(Char::isDigit).take(7) },
                             label = { Text("Durasi (detik)") }, singleLine = true,
@@ -884,13 +896,25 @@ private fun AutomationPanel(
                             Button(enabled = busyChannel != index, onClick = {
                                 val seconds = durations[index].toLongOrNull() ?: 0L
                                 if (seconds !in 1..604800) { Toast.makeText(context, "Durasi harus 1–604800 detik", Toast.LENGTH_SHORT).show() }
-                                else scope.launch { busyChannel = index; communication.writeAutomationPin(device, 4 + index, "${if (targets[index]) "ON" else "OFF"},$seconds").onFailure { Toast.makeText(context, "Gagal: ${it.message}", Toast.LENGTH_LONG).show() }.onSuccess { Toast.makeText(context, "Timer CH${index + 1} dikirim", Toast.LENGTH_SHORT).show() }; busyChannel = -1 }
+                                else scope.launch { busyChannel = index; communication.writeAutomationPin(device, 4 + index, "${if (targets[index]) "ON" else "OFF"},$seconds").onFailure { Toast.makeText(context, "Gagal: ${it.message}", Toast.LENGTH_LONG).show() }.onSuccess { timerDeadlines[index] = System.currentTimeMillis() + seconds * 1000L; Toast.makeText(context, "Timer CH${index + 1} dikirim", Toast.LENGTH_SHORT).show() }; busyChannel = -1 }
                             }) { Text("Mulai timer") }
                             OutlinedButton(enabled = busyChannel != index, onClick = {
-                                scope.launch { busyChannel = index; communication.writeAutomationPin(device, 4 + index, "CANCEL").onFailure { Toast.makeText(context, "Gagal: ${it.message}", Toast.LENGTH_LONG).show() }.onSuccess { Toast.makeText(context, "Timer dibatalkan", Toast.LENGTH_SHORT).show() }; busyChannel = -1 }
+                                scope.launch { busyChannel = index; communication.writeAutomationPin(device, 4 + index, "CANCEL").onFailure { Toast.makeText(context, "Gagal: ${it.message}", Toast.LENGTH_LONG).show() }.onSuccess { timerDeadlines.remove(index); Toast.makeText(context, "Timer dibatalkan", Toast.LENGTH_SHORT).show() }; busyChannel = -1 }
                             }) { Text("Batalkan") }
                         }
                     } else {
+                        val scheduleCountdown = remember(clockNow, onTimes[index], offTimes[index], enabled[index]) {
+                            nextScheduleCountdown(onTimes[index], offTimes[index], enabled[index], clockNow)
+                        }
+                        Surface(shape = RoundedCornerShape(12.dp), color = (if (enabled[index]) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.surfaceVariant).copy(alpha = 0.18f)) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(if (enabled[index]) "JADWAL AKTIF" else "JADWAL NONAKTIF", color = if (enabled[index]) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                                    Text(if (enabled[index]) "Menuju ${scheduleCountdown.second}" else "Aktifkan untuk menjalankan", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text(if (enabled[index]) formatCountdown(scheduleCountdown.first) else "—:—:—", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            }
+                        }
                         OutlinedTextField(value = onTimes[index], onValueChange = { onTimes[index] = it.take(5) }, label = { Text("Waktu ON (HH:mm)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(value = offTimes[index], onValueChange = { offTimes[index] = it.take(5) }, label = { Text("Waktu OFF (HH:mm)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
@@ -920,6 +944,28 @@ private fun AutomationPanel(
         }
         Text("Catatan: jadwal yang dikirim memakai waktu lokal ESP32 (NTP). Saat ini firmware mendukung rentang ON/OFF harian, termasuk melewati tengah malam.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
+private fun formatCountdown(totalSeconds: Long): String {
+    val seconds = totalSeconds.coerceAtLeast(0L)
+    val days = seconds / 86400
+    val hours = (seconds % 86400) / 3600
+    val minutes = (seconds % 3600) / 60
+    val secs = seconds % 60
+    return if (days > 0) "%d hari %02d:%02d:%02d".format(days, hours, minutes, secs)
+    else "%02d:%02d:%02d".format(hours, minutes, secs)
+}
+
+private fun nextScheduleCountdown(onTime: String, offTime: String, active: Boolean, nowMillis: Long): Pair<Long, String> {
+    if (!active) return 0L to "—"
+    fun parse(value: String): java.time.LocalTime? = runCatching { java.time.LocalTime.parse(value) }.getOrNull()
+    val now = java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(nowMillis), java.time.ZoneId.systemDefault())
+    val candidates = listOfNotNull(
+        parse(onTime)?.let { now.toLocalDate().atTime(it).let { t -> if (t.isAfter(now)) t else t.plusDays(1) } to "ON" },
+        parse(offTime)?.let { now.toLocalDate().atTime(it).let { t -> if (t.isAfter(now)) t else t.plusDays(1) } to "OFF" }
+    )
+    val next = candidates.minByOrNull { java.time.Duration.between(now, it.first).seconds } ?: return 0L to "Waktu belum valid"
+    return java.time.Duration.between(now, next.first).seconds.coerceAtLeast(0L) to next.second
 }
 
 @Composable
