@@ -88,3 +88,12 @@ Open the project in Android Studio with JDK 17 and Android SDK 35, then run `gra
 - Added explicit explanatory status text: connectivity is inferred from successful relay-status reads and is not a dedicated Blynk heartbeat.
 - Existing Timer and Jadwal controls remain available in their dedicated tabs. Timer and schedule commands still depend on compatible ESP32 firmware/datastream mappings.
 - Monitoring remains active while the Android app process is active; it is not an always-on background service.
+
+
+## v1.8.0 – Tab monitoring dan countdown otomatisasi
+
+- Monitoring koneksi dipindahkan ke tab tersendiri setelah Kontrol, Timer, dan Jadwal.
+- Ringkasan perangkat tetap berada di tab Kontrol agar halaman monitoring lebih fokus.
+- Tab Timer menampilkan status aktif/nonaktif, target akhir ON/OFF, dan countdown setelah perintah timer berhasil diterima. Countdown timer berjalan selama layar fitur terbuka; status timer lokal tidak dipulihkan setelah aplikasi ditutup atau perangkat berganti.
+- Tab Jadwal menampilkan status aktif/nonaktif dan countdown menuju aksi ON/OFF berikutnya berdasarkan jam lokal perangkat Android.
+- Countdown jadwal merupakan estimasi sisi aplikasi dari waktu yang tersimpan; eksekusi jadwal tetap dilakukan oleh firmware ESP32.
