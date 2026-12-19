@@ -190,6 +190,16 @@ fun NoviaApp() {
     val relayBusy = remember { mutableStateMapOf<String, Boolean>() }
     val deviceConnectivity = remember { mutableStateMapOf<Long, Boolean>() }
     val deviceLastPoll = remember { mutableStateMapOf<Long, Long>() }
+    // Shared automation state keeps the Kontrol and Monitoring tabs in sync.
+    val timerDeadlines = remember { mutableStateMapOf<String, Long>() }
+    val timerTargets = remember { mutableStateMapOf<String, Boolean>() }
+    val scheduleOnTimes = remember { mutableStateMapOf<String, String>() }
+    val scheduleOffTimes = remember { mutableStateMapOf<String, String>() }
+    val scheduleEnabled = remember { mutableStateMapOf<String, Boolean>() }
+    var automationClockNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (isActive) { automationClockNow = System.currentTimeMillis(); delay(1000) }
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -529,6 +539,12 @@ fun NoviaApp() {
                                 device = selectedDevice,
                                 relayStates = relayStates.filterKeys { it.startsWith("${selectedDevice.id}:") },
                                 relayBusy = relayBusy.filterKeys { it.startsWith("${selectedDevice.id}:") },
+                                timerDeadlines = timerDeadlines,
+                                timerTargets = timerTargets,
+                                scheduleOnTimes = scheduleOnTimes,
+                                scheduleOffTimes = scheduleOffTimes,
+                                scheduleEnabled = scheduleEnabled,
+                                clockNow = automationClockNow,
                                 online = deviceConnectivity[selectedDevice.id],
                                 onRelayToggle = { relayIndex, newValue ->
                                     val device = selectedDevice
@@ -582,7 +598,13 @@ fun NoviaApp() {
                                 online = deviceConnectivity[selectedDevice.id],
                                 lastPollMillis = deviceLastPoll[selectedDevice.id],
                                 relayCount = selectedDevice.relayCount,
-                                knownRelayCount = (0 until selectedDevice.relayCount).count { relayStates.containsKey("${selectedDevice.id}:$it") }
+                                knownRelayCount = (0 until selectedDevice.relayCount).count { relayStates.containsKey("${selectedDevice.id}:$it") },
+                                timerDeadlines = timerDeadlines,
+                                timerTargets = timerTargets,
+                                scheduleOnTimes = scheduleOnTimes,
+                                scheduleOffTimes = scheduleOffTimes,
+                                scheduleEnabled = scheduleEnabled,
+                                clockNow = automationClockNow
                             )
                         }
                     } else {
@@ -590,7 +612,12 @@ fun NoviaApp() {
                             AutomationPanel(
                                 device = selectedDevice,
                                 section = selectedSection,
-                                communication = communication
+                                communication = communication,
+                                timerDeadlines = timerDeadlines,
+                                timerTargets = timerTargets,
+                                scheduleOnTimes = scheduleOnTimes,
+                                scheduleOffTimes = scheduleOffTimes,
+                                scheduleEnabled = scheduleEnabled
                             )
                         }
                     }
@@ -738,7 +765,13 @@ private fun DeviceMonitoringPanel(
     online: Boolean?,
     lastPollMillis: Long?,
     relayCount: Int,
-    knownRelayCount: Int
+    knownRelayCount: Int,
+    timerDeadlines: Map<String, Long>,
+    timerTargets: Map<String, Boolean>,
+    scheduleOnTimes: Map<String, String>,
+    scheduleOffTimes: Map<String, String>,
+    scheduleEnabled: Map<String, Boolean>,
+    clockNow: Long
 ) {
     val protocolName = when (device.protocol) {
         BLYNK -> "Blynk HTTPS API"
@@ -795,6 +828,7 @@ private fun DeviceMonitoringPanel(
                     Text(lastUpdate, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                 }
             }
+            AutomationStatusSummary(device, timerDeadlines, timerTargets, scheduleOnTimes, scheduleOffTimes, scheduleEnabled, clockNow)
             Text(
                 if (device.protocol.startsWith("BLYNK")) "Status Blynk ditentukan dari keberhasilan pembacaan datastream/relay, bukan heartbeat khusus." else "Status koneksi ditentukan dari keberhasilan pembacaan status relay pada broker.",
                 style = MaterialTheme.typography.bodySmall,
@@ -819,7 +853,12 @@ private fun MonitoringMetric(modifier: Modifier, icon: ImageVector, label: Strin
 private fun AutomationPanel(
     device: EspDeviceEntity,
     section: Int,
-    communication: DeviceCommunicationManager
+    communication: DeviceCommunicationManager,
+    timerDeadlines: MutableMap<String, Long>,
+    timerTargets: MutableMap<String, Boolean>,
+    scheduleOnTimes: MutableMap<String, String>,
+    scheduleOffTimes: MutableMap<String, String>,
+    scheduleEnabled: MutableMap<String, Boolean>
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -830,8 +869,6 @@ private fun AutomationPanel(
     val onTimes = remember(device.id) { mutableStateListOf("08:00", "08:00", "08:00", "08:00") }
     val offTimes = remember(device.id) { mutableStateListOf("17:00", "17:00", "17:00", "17:00") }
     val enabled = remember(device.id) { mutableStateListOf(false, false, false, false) }
-    // Local countdown starts after the ESP32 accepts a timer command.
-    val timerDeadlines = remember(device.id) { mutableStateMapOf<Int, Long>() }
     var clockNow by remember(device.id) { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(device.id) {
         while (isActive) {
@@ -846,12 +883,14 @@ private fun AutomationPanel(
                 communication.readAutomationPin(device, 8 + i).onSuccess { raw ->
                     val minutes = raw.trim().toIntOrNull()
                     if (minutes != null && minutes in 0..1439) onTimes[i] = "%02d:%02d".format(minutes / 60, minutes % 60)
+                    scheduleOnTimes["${device.id}:$i"] = onTimes[i]
                 }
                 communication.readAutomationPin(device, 12 + i).onSuccess { raw ->
                     val minutes = raw.trim().toIntOrNull()
                     if (minutes != null && minutes in 0..1439) offTimes[i] = "%02d:%02d".format(minutes / 60, minutes % 60)
+                    scheduleOffTimes["${device.id}:$i"] = offTimes[i]
                 }
-                communication.readAutomationPin(device, 16 + i).onSuccess { raw -> enabled[i] = raw.trim().trim('[', ']', '\"') == "1" }
+                communication.readAutomationPin(device, 16 + i).onSuccess { raw -> enabled[i] = raw.trim().trim('[', ']', '\"') == "1"; scheduleEnabled["${device.id}:$i"] = enabled[i] }
             }
         }
     }
@@ -868,9 +907,10 @@ private fun AutomationPanel(
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("${channelName} • Channel ${index + 1}", fontWeight = FontWeight.Bold)
                     if (section == 1) {
-                        val remaining = ((timerDeadlines[index] ?: 0L) - clockNow).coerceAtLeast(0L) / 1000L
-                        val timerRunning = (timerDeadlines[index] ?: 0L) > clockNow
-                        if (!timerRunning && timerDeadlines.containsKey(index)) timerDeadlines.remove(index)
+                        val timerKey = "${device.id}:$index"
+                        val remaining = ((timerDeadlines[timerKey] ?: 0L) - clockNow).coerceAtLeast(0L) / 1000L
+                        val timerRunning = (timerDeadlines[timerKey] ?: 0L) > clockNow
+                        if (!timerRunning && timerDeadlines.containsKey(timerKey)) timerDeadlines.remove(timerKey)
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = (if (timerRunning) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.surfaceVariant).copy(alpha = 0.18f)
@@ -896,10 +936,10 @@ private fun AutomationPanel(
                             Button(enabled = busyChannel != index, onClick = {
                                 val seconds = durations[index].toLongOrNull() ?: 0L
                                 if (seconds !in 1..604800) { Toast.makeText(context, "Durasi harus 1–604800 detik", Toast.LENGTH_SHORT).show() }
-                                else scope.launch { busyChannel = index; communication.writeAutomationPin(device, 4 + index, "${if (targets[index]) "ON" else "OFF"},$seconds").onFailure { Toast.makeText(context, "Gagal: ${it.message}", Toast.LENGTH_LONG).show() }.onSuccess { timerDeadlines[index] = System.currentTimeMillis() + seconds * 1000L; Toast.makeText(context, "Timer CH${index + 1} dikirim", Toast.LENGTH_SHORT).show() }; busyChannel = -1 }
+                                else scope.launch { busyChannel = index; communication.writeAutomationPin(device, 4 + index, "${if (targets[index]) "ON" else "OFF"},$seconds").onFailure { Toast.makeText(context, "Gagal: ${it.message}", Toast.LENGTH_LONG).show() }.onSuccess { timerDeadlines["${device.id}:$index"] = System.currentTimeMillis() + seconds * 1000L; timerTargets["${device.id}:$index"] = targets[index]; Toast.makeText(context, "Timer CH${index + 1} dikirim", Toast.LENGTH_SHORT).show() }; busyChannel = -1 }
                             }) { Text("Mulai timer") }
                             OutlinedButton(enabled = busyChannel != index, onClick = {
-                                scope.launch { busyChannel = index; communication.writeAutomationPin(device, 4 + index, "CANCEL").onFailure { Toast.makeText(context, "Gagal: ${it.message}", Toast.LENGTH_LONG).show() }.onSuccess { timerDeadlines.remove(index); Toast.makeText(context, "Timer dibatalkan", Toast.LENGTH_SHORT).show() }; busyChannel = -1 }
+                                scope.launch { busyChannel = index; communication.writeAutomationPin(device, 4 + index, "CANCEL").onFailure { Toast.makeText(context, "Gagal: ${it.message}", Toast.LENGTH_LONG).show() }.onSuccess { timerDeadlines.remove("${device.id}:$index"); timerTargets.remove("${device.id}:$index"); Toast.makeText(context, "Timer dibatalkan", Toast.LENGTH_SHORT).show() }; busyChannel = -1 }
                             }) { Text("Batalkan") }
                         }
                     } else {
@@ -915,11 +955,11 @@ private fun AutomationPanel(
                                 Text(if (enabled[index]) formatCountdown(scheduleCountdown.first) else "—:—:—", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             }
                         }
-                        OutlinedTextField(value = onTimes[index], onValueChange = { onTimes[index] = it.take(5) }, label = { Text("Waktu ON (HH:mm)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(value = offTimes[index], onValueChange = { offTimes[index] = it.take(5) }, label = { Text("Waktu OFF (HH:mm)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = onTimes[index], onValueChange = { onTimes[index] = it.take(5); scheduleOnTimes["${device.id}:$index"] = onTimes[index] }, label = { Text("Waktu ON (HH:mm)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = offTimes[index], onValueChange = { offTimes[index] = it.take(5); scheduleOffTimes["${device.id}:$index"] = offTimes[index] }, label = { Text("Waktu OFF (HH:mm)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                             Text(if (enabled[index]) "Jadwal aktif" else "Jadwal nonaktif")
-                            Switch(checked = enabled[index], onCheckedChange = { enabled[index] = it })
+                            Switch(checked = enabled[index], onCheckedChange = { enabled[index] = it; scheduleEnabled["${device.id}:$index"] = it })
                         }
                         Button(enabled = busyChannel != index, modifier = Modifier.fillMaxWidth(), onClick = {
                             fun minute(value: String): Int? {
@@ -943,6 +983,59 @@ private fun AutomationPanel(
             }
         }
         Text("Catatan: jadwal yang dikirim memakai waktu lokal ESP32 (NTP). Saat ini firmware mendukung rentang ON/OFF harian, termasuk melewati tengah malam.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun AutomationStatusSummary(
+    device: EspDeviceEntity,
+    timerDeadlines: Map<String, Long>,
+    timerTargets: Map<String, Boolean>,
+    scheduleOnTimes: Map<String, String>,
+    scheduleOffTimes: Map<String, String>,
+    scheduleEnabled: Map<String, Boolean>,
+    clockNow: Long
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("STATUS TIMER & JADWAL", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+        (0 until minOf(device.relayCount, 4)).forEach { index ->
+            AutomationRelayStatus(device, index, timerDeadlines, timerTargets, scheduleOnTimes, scheduleOffTimes, scheduleEnabled, clockNow)
+        }
+    }
+}
+
+@Composable
+private fun AutomationRelayStatus(
+    device: EspDeviceEntity,
+    index: Int,
+    timerDeadlines: Map<String, Long>,
+    timerTargets: Map<String, Boolean>,
+    scheduleOnTimes: Map<String, String>,
+    scheduleOffTimes: Map<String, String>,
+    scheduleEnabled: Map<String, Boolean>,
+    clockNow: Long
+) {
+    val key = "${device.id}:$index"
+    val timerDeadline = timerDeadlines[key] ?: 0L
+    val timerActive = timerDeadline > clockNow
+    val timerRemaining = ((timerDeadline - clockNow).coerceAtLeast(0L) / 1000L)
+    val enabled = scheduleEnabled[key] ?: false
+    val onTime = scheduleOnTimes[key] ?: "08:00"
+    val offTime = scheduleOffTimes[key] ?: "17:00"
+    val nextSchedule = nextScheduleCountdown(onTime, offTime, enabled, clockNow)
+    val name = device.relayNames.split(',').getOrNull(index)?.trim().orEmpty().ifBlank { "Relay ${index + 1}" }
+    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Timer: ${if (timerActive) "AKTIF → ${if (timerTargets[key] == true) "ON" else "OFF"}" else "NONAKTIF"}", style = MaterialTheme.typography.labelSmall, color = if (timerActive) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (timerActive) formatCountdown(timerRemaining) else "—:—:—", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Jadwal: ${if (enabled) "$onTime ON · $offTime OFF" else "NONAKTIF"}", style = MaterialTheme.typography.labelSmall, color = if (enabled) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (enabled) "${formatCountdown(nextSchedule.first)} → ${nextSchedule.second}" else "—:—:—", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+            }
+        }
     }
 }
 
@@ -1145,6 +1238,12 @@ fun DeviceCard(
     device: EspDeviceEntity,
     relayStates: Map<String, Boolean>,
     relayBusy: Map<String, Boolean> = emptyMap(),
+    timerDeadlines: Map<String, Long>,
+    timerTargets: Map<String, Boolean>,
+    scheduleOnTimes: Map<String, String>,
+    scheduleOffTimes: Map<String, String>,
+    scheduleEnabled: Map<String, Boolean>,
+    clockNow: Long,
     online: Boolean?,
     onRelayToggle: (Int, Boolean) -> Unit,
     onEdit: () -> Unit,
@@ -1345,6 +1444,7 @@ fun DeviceCard(
                                 onTurnOn = { onRelayToggle(index, true) },
                                 onTurnOff = { onRelayToggle(index, false) }
                             )
+                            AutomationRelayStatus(device, index, timerDeadlines, timerTargets, scheduleOnTimes, scheduleOffTimes, scheduleEnabled, clockNow)
                         }
                     }
                 }
