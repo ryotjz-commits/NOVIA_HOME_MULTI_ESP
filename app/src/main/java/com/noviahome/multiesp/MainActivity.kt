@@ -102,7 +102,7 @@ data class DeviceInput(
 )
 
 private val PremiumDarkColors = darkColorScheme(
-    primary = Color(0xFF38BDF8),
+    primary = Color(0xFF60A5FA),
     onPrimary = Color(0xFF062538),
     primaryContainer = Color(0xFF0F3D5E),
     onPrimaryContainer = Color(0xFFD0EFFF),
@@ -111,9 +111,9 @@ private val PremiumDarkColors = darkColorScheme(
     secondaryContainer = Color(0xFF0D4A33),
     onSecondaryContainer = Color(0xFFC8F7E3),
     tertiary = Color(0xFFFBBF24),
-    background = Color(0xFF090D16),
+    background = Color(0xFF070B14),
     onBackground = Color(0xFFF1F5F9),
-    surface = Color(0xFF111827),
+    surface = Color(0xFF101A2A),
     onSurface = Color(0xFFF1F5F9),
     surfaceVariant = Color(0xFF1E293B),
     onSurfaceVariant = Color(0xFF94A3B8),
@@ -126,7 +126,7 @@ private val PremiumDarkColors = darkColorScheme(
 )
 
 private val PremiumLightColors = lightColorScheme(
-    primary = Color(0xFF0284C7),
+    primary = Color(0xFF2563EB),
     onPrimary = Color(0xFFFFFFFF),
     primaryContainer = Color(0xFFE0F2FE),
     onPrimaryContainer = Color(0xFF075985),
@@ -135,7 +135,7 @@ private val PremiumLightColors = lightColorScheme(
     secondaryContainer = Color(0xFFD1FAE5),
     onSecondaryContainer = Color(0xFF065F46),
     tertiary = Color(0xFFD97706),
-    background = Color(0xFFF4F7FB),
+    background = Color(0xFFF1F5F9),
     onBackground = Color(0xFF0F172A),
     surface = Color(0xFFFFFFFF),
     onSurface = Color(0xFF0F172A),
@@ -189,6 +189,7 @@ fun NoviaApp() {
     val relayStates = remember { mutableStateMapOf<String, Boolean>() }
     val relayBusy = remember { mutableStateMapOf<String, Boolean>() }
     val deviceConnectivity = remember { mutableStateMapOf<Long, Boolean>() }
+    val deviceLastPoll = remember { mutableStateMapOf<Long, Long>() }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -240,6 +241,7 @@ fun NoviaApp() {
                             .onFailure { /* Keep polling remaining relays before evaluating this device. */ }
                     }
                     deviceConnectivity[device.id] = successfulReads > 0
+                    deviceLastPoll[device.id] = System.currentTimeMillis()
                 }
             }
             delay(1000)
@@ -496,6 +498,18 @@ fun NoviaApp() {
                         )
                     }
 
+                    if (selectedDevice != null) {
+                        item(key = "monitoring-${selectedDevice.id}") {
+                            DeviceMonitoringPanel(
+                                device = selectedDevice,
+                                online = deviceConnectivity[selectedDevice.id],
+                                lastPollMillis = deviceLastPoll[selectedDevice.id],
+                                relayCount = selectedDevice.relayCount,
+                                knownRelayCount = (0 until selectedDevice.relayCount).count { relayStates.containsKey("${selectedDevice.id}:$it") }
+                            )
+                        }
+                    }
+
                     item(key = "device-heading") {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -631,6 +645,7 @@ fun NoviaApp() {
                                     eventDao.deleteForDevice(toDelete.id)
                                     dao.deleteById(toDelete.id)
                                     deviceConnectivity.remove(toDelete.id)
+                                    deviceLastPoll.remove(toDelete.id)
                                     relayStates.keys.filter { it.startsWith("${toDelete.id}:") }.forEach(relayStates::remove)
                                     Toast.makeText(context, "Perangkat dihapus", Toast.LENGTH_SHORT).show()
                                 } catch (e: Exception) {
@@ -725,6 +740,89 @@ fun NoviaApp() {
                     }
                 }
             )
+        }
+    }
+}
+
+@Composable
+private fun DeviceMonitoringPanel(
+    device: EspDeviceEntity,
+    online: Boolean?,
+    lastPollMillis: Long?,
+    relayCount: Int,
+    knownRelayCount: Int
+) {
+    val protocolName = when (device.protocol) {
+        BLYNK -> "Blynk HTTPS API"
+        BLYNK_MQTT -> "Blynk MQTT"
+        BLYNK_MQTT_CONVERTER -> "Blynk MQTT Converter"
+        MQTT_BROKER -> "MQTT Broker"
+        else -> device.protocol
+    }
+    val statusColor = when (online) {
+        true -> MaterialTheme.colorScheme.secondary
+        false -> MaterialTheme.colorScheme.error
+        null -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val statusText = when (online) {
+        true -> "TERHUBUNG"
+        false -> "OFFLINE / GAGAL BACA"
+        null -> "MENUNGGU DATA"
+    }
+    val lastUpdate = lastPollMillis?.let { DateFormat.getTimeInstance(DateFormat.MEDIUM).format(Date(it)) } ?: "Belum ada data"
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 3.dp
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("MONITORING REAL-TIME", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
+                    Text("Status koneksi", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
+                Surface(shape = RoundedCornerShape(50), color = statusColor.copy(alpha = 0.14f)) {
+                    Row(Modifier.padding(horizontal = 11.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(statusColor))
+                        Text(statusText, color = statusColor, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                MonitoringMetric(Modifier.weight(1f), Icons.Default.Cloud, "Koneksi", if (online == true) "Aktif" else if (online == false) "Terputus" else "Checking", statusColor)
+                MonitoringMetric(Modifier.weight(1f), Icons.Default.Schedule, "Interval", "${device.monitoringIntervalSec} detik", MaterialTheme.colorScheme.primary)
+                MonitoringMetric(Modifier.weight(1f), Icons.Default.Memory, "Data relay", "$knownRelayCount/$relayCount", MaterialTheme.colorScheme.secondary)
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("PROTOKOL", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(protocolName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                }
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("UPDATE TERAKHIR", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(lastUpdate, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            Text(
+                if (device.protocol.startsWith("BLYNK")) "Status Blynk ditentukan dari keberhasilan pembacaan datastream/relay, bukan heartbeat khusus." else "Status koneksi ditentukan dari keberhasilan pembacaan status relay pada broker.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun MonitoringMetric(modifier: Modifier, icon: ImageVector, label: String, value: String, tint: Color) {
+    Surface(modifier = modifier, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
