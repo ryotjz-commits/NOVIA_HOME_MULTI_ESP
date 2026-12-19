@@ -31,6 +31,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Monitoring
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Cloud
@@ -102,11 +105,11 @@ data class DeviceInput(
 )
 
 private val PremiumDarkColors = darkColorScheme(
-    primary = Color(0xFF60A5FA),
-    onPrimary = Color(0xFF062538),
-    primaryContainer = Color(0xFF0F3D5E),
-    onPrimaryContainer = Color(0xFFD0EFFF),
-    secondary = Color(0xFF34D399),
+    primary = Color(0xFF20D6C2),
+    onPrimary = Color(0xFF032522),
+    primaryContainer = Color(0xFF104B49),
+    onPrimaryContainer = Color(0xFFC7FFF6),
+    secondary = Color(0xFF4ADEB5),
     onSecondary = Color(0xFF042F1E),
     secondaryContainer = Color(0xFF0D4A33),
     onSecondaryContainer = Color(0xFFC8F7E3),
@@ -296,8 +299,8 @@ fun NoviaApp() {
                     ) {
                         item {
                             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
-                                Text("N2 Smart", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
-                                Text("MULTI-ESP SMART CONTROLLER", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("NOVIA HOME", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+                                Text("SMART HOME • MULTI ESP", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             NavigationDrawerItem(
@@ -401,14 +404,14 @@ fun NoviaApp() {
                                 }
                                 Column {
                                     Text(
-                                        "N2 Smart",
+                                        "NOVIA HOME",
                                         style = MaterialTheme.typography.titleMedium.copy(
                                             fontWeight = FontWeight.Bold,
                                             letterSpacing = 0.8.sp
                                         )
                                     )
                                     Text(
-                                        "MULTI-ESP SMART CONTROLLER",
+                                        "SMART HOME • MULTI ESP",
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             letterSpacing = 1.sp
                                         ),
@@ -442,6 +445,46 @@ fun NoviaApp() {
                     )
                 }
             },
+            bottomBar = {
+                if (selectedDevice != null) {
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        tonalElevation = 10.dp,
+                        windowInsets = NavigationBarDefaults.windowInsets
+                    ) {
+                        val destinations = listOf(
+                            Triple("Saklar", Icons.Default.PowerSettingsNew, 0),
+                            Triple("Kontrol", Icons.Default.Tune, 1),
+                            Triple("Timer", Icons.Default.Timer, 2),
+                            Triple("Jadwal", Icons.Default.CalendarMonth, 3),
+                            Triple("Monitor", Icons.Default.Monitoring, 4)
+                        )
+                        destinations.forEach { (label, icon, section) ->
+                            NavigationBarItem(
+                                selected = selectedSection == section,
+                                onClick = { selectedSection = section },
+                                icon = {
+                                    Icon(
+                                        icon,
+                                        contentDescription = label,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                },
+                                label = { Text(label, maxLines = 1, style = MaterialTheme.typography.labelSmall) },
+                                alwaysShowLabel = true,
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            )
+                        }
+                    }
+                }
+            }
         ) { padding ->
             Column(
                 modifier = Modifier
@@ -452,7 +495,7 @@ fun NoviaApp() {
                     ScrollableTabRow(
                         selectedTabIndex = selectedDeviceIndex,
                         edgePadding = 16.dp,
-                        containerColor = MaterialTheme.colorScheme.background,
+                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
                         contentColor = MaterialTheme.colorScheme.primary,
                         divider = {}
                     ) {
@@ -471,19 +514,6 @@ fun NoviaApp() {
                                     )
                                 }
                             )
-                        }
-                    }
-                }
-
-                if (selectedDevice != null) {
-                    ScrollableTabRow(
-                        selectedTabIndex = selectedSection,
-                        edgePadding = 16.dp,
-                        containerColor = MaterialTheme.colorScheme.background,
-                        divider = {}
-                    ) {
-                        listOf("Saklar", "Kontrol", "Timer", "Jadwal", "Monitoring").forEachIndexed { index, label ->
-                            Tab(selected = selectedSection == index, onClick = { selectedSection = index }, text = { Text(label) })
                         }
                     }
                 }
