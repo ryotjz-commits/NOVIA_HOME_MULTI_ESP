@@ -27,6 +27,27 @@ class DeviceCommunicationManager {
             }
         }
 
+
+    suspend fun writeAutomationPin(device: EspDeviceEntity, pinNumber: Int, value: String): Result<Unit> =
+        lockFor(device.id).withLock {
+            runCatching {
+                val adapter = adapterFor(device)
+                val blynk = adapter as? BlynkHttpAdapter
+                    ?: error("Timer/Jadwal hanya tersedia untuk koneksi Blynk HTTPS")
+                blynk.writeAutomationPin(pinNumber, value).getOrThrow()
+            }
+        }
+
+    suspend fun readAutomationPin(device: EspDeviceEntity, pinNumber: Int): Result<String> =
+        lockFor(device.id).withLock {
+            runCatching {
+                val adapter = adapterFor(device)
+                val blynk = adapter as? BlynkHttpAdapter
+                    ?: error("Timer/Jadwal hanya tersedia untuk koneksi Blynk HTTPS")
+                blynk.readAutomationPin(pinNumber).getOrThrow()
+            }
+        }
+
     private suspend fun adapterFor(device: EspDeviceEntity): ProtocolAdapter {
         adapters[device.id]?.let { return it }
         val adapter = ProtocolAdapterFactory.create(device)

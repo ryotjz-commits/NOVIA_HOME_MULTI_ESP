@@ -36,6 +36,23 @@ class BlynkHttpAdapter(private val config: DeviceConnectionConfig) : ProtocolAda
         }
     }
 
+
+    /** Writes an automation command to a fixed N2 IOT virtual pin (V4..V19). */
+    suspend fun writeAutomationPin(pinNumber: Int, value: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching<Unit> {
+            require(pinNumber in 4..19) { "Virtual Pin otomatisasi harus V4 sampai V19" }
+            request("update", "v$pinNumber", value)
+            Unit
+        }
+    }
+
+    suspend fun readAutomationPin(pinNumber: Int): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(pinNumber in 4..19) { "Virtual Pin otomatisasi harus V4 sampai V19" }
+            request("get", "v$pinNumber").trim().trim('[', ']', '\"')
+        }
+    }
+
     private fun request(action: String, pin: String, value: String? = null): String {
         val normalizedPin = pin.trim().lowercase().let { if (it.startsWith("v")) it else "v$it" }
         val query = buildString {
