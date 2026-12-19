@@ -458,7 +458,7 @@ fun NoviaApp() {
                             Triple("Kontrol", Icons.Default.Tune, 1),
                             Triple("Timer", Icons.Default.Timer, 2),
                             Triple("Jadwal", Icons.Default.CalendarMonth, 3),
-                            Triple("Monitor", Icons.Default.Monitoring, 4)
+                            Triple("Monitor", Icons.Default.ShowChart, 4)
                         )
                         destinations.forEach { (label, icon, section) ->
                             NavigationBarItem(
