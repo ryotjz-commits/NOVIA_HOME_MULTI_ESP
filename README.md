@@ -80,3 +80,11 @@ Open the project in Android Studio with JDK 17 and Android SDK 35, then run `gra
 - Selecting Converter mode keeps/defaults the Virtual Pin list to V0..Vn rather than replacing it with Relay1..RelayN.
 - The device form displays a specific validation hint when a required field is missing, instead of leaving SIMPAN disabled without explanation.
 - Blynk region host defaults to sgp1.blynk.cloud, port 8883 and TLS enabled.
+
+## v1.7.0 – Modern dashboard & monitoring
+
+- Refreshed dashboard palette with a cleaner modern dark/light appearance.
+- Added a per-device monitoring panel showing inferred connection state, protocol, configured polling interval, number of relays with known state, and last polling time.
+- Added explicit explanatory status text: connectivity is inferred from successful relay-status reads and is not a dedicated Blynk heartbeat.
+- Existing Timer and Jadwal controls remain available in their dedicated tabs. Timer and schedule commands still depend on compatible ESP32 firmware/datastream mappings.
+- Monitoring remains active while the Android app process is active; it is not an always-on background service.
