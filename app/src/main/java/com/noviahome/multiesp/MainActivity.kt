@@ -183,6 +183,7 @@ fun NoviaApp() {
     var saving by remember { mutableStateOf(false) }
     var devicePendingDelete by remember { mutableStateOf<EspDeviceEntity?>(null) }
     var selectedDeviceId by remember { mutableStateOf<Long?>(null) }
+    var selectedSection by remember { mutableIntStateOf(0) }
 
     val communication = remember { DeviceCommunicationManager() }
     val relayStates = remember { mutableStateMapOf<String, Boolean>() }
@@ -462,6 +463,19 @@ fun NoviaApp() {
                     }
                 }
 
+                if (selectedDevice != null) {
+                    ScrollableTabRow(
+                        selectedTabIndex = selectedSection,
+                        edgePadding = 16.dp,
+                        containerColor = MaterialTheme.colorScheme.background,
+                        divider = {}
+                    ) {
+                        listOf("Kontrol", "Timer", "Jadwal").forEachIndexed { index, label ->
+                            Tab(selected = selectedSection == index, onClick = { selectedSection = index }, text = { Text(label) })
+                        }
+                    }
+                }
+
                 LazyColumn(
                     state = dashboardListState,
                     modifier = Modifier
@@ -517,7 +531,7 @@ fun NoviaApp() {
                                 }
                             )
                         }
-                    } else {
+                    } else if (selectedSection == 0) {
                         item(key = "selected-device-card-${selectedDevice.id}") {
                             DeviceCard(
                                 device = selectedDevice,
@@ -567,6 +581,14 @@ fun NoviaApp() {
                                 onDelete = {
                                     devicePendingDelete = selectedDevice
                                 }
+                            )
+                        }
+                    } else {
+                        item(key = "automation-${selectedDevice.id}-$selectedSection") {
+                            AutomationPanel(
+                                device = selectedDevice,
+                                section = selectedSection,
+                                communication = communication
                             )
                         }
                     }
@@ -704,6 +726,101 @@ fun NoviaApp() {
                 }
             )
         }
+    }
+}
+
+@Composable
+private fun AutomationPanel(
+    device: EspDeviceEntity,
+    section: Int,
+    communication: DeviceCommunicationManager
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val names = device.relayNames.split(',')
+    var busyChannel by remember(device.id, section) { mutableIntStateOf(-1) }
+    val durations = remember(device.id) { mutableStateListOf("60", "60", "60", "60") }
+    val targets = remember(device.id) { mutableStateListOf(true, true, true, true) }
+    val onTimes = remember(device.id) { mutableStateListOf("08:00", "08:00", "08:00", "08:00") }
+    val offTimes = remember(device.id) { mutableStateListOf("17:00", "17:00", "17:00", "17:00") }
+    val enabled = remember(device.id) { mutableStateListOf(false, false, false, false) }
+
+    LaunchedEffect(device.id, section) {
+        if (section == 2 && (device.protocol == BLYNK || device.protocol == BLYNK_MQTT_CONVERTER)) {
+            for (i in 0 until minOf(device.relayCount, 4)) {
+                communication.readAutomationPin(device, 8 + i).onSuccess { raw ->
+                    val minutes = raw.trim().toIntOrNull()
+                    if (minutes != null && minutes in 0..1439) onTimes[i] = "%02d:%02d".format(minutes / 60, minutes % 60)
+                }
+                communication.readAutomationPin(device, 12 + i).onSuccess { raw ->
+                    val minutes = raw.trim().toIntOrNull()
+                    if (minutes != null && minutes in 0..1439) offTimes[i] = "%02d:%02d".format(minutes / 60, minutes % 60)
+                }
+                communication.readAutomationPin(device, 16 + i).onSuccess { raw -> enabled[i] = raw.trim().trim('[', ']', '\"') == "1" }
+            }
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(if (section == 1) "Timer Otomatis" else "Jadwal Harian", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text("Perangkat: ${device.name}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (device.protocol != BLYNK && device.protocol != BLYNK_MQTT_CONVERTER) {
+            Text("Fitur ini memerlukan koneksi Blynk HTTPS.", color = MaterialTheme.colorScheme.error)
+        }
+        (0 until minOf(device.relayCount, 4)).forEach { index ->
+            val channelName = names.getOrNull(index)?.trim().orEmpty().ifBlank { "CH${index + 1}" }
+            Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("${channelName} • Channel ${index + 1}", fontWeight = FontWeight.Bold)
+                    if (section == 1) {
+                        OutlinedTextField(
+                            value = durations[index], onValueChange = { v -> durations[index] = v.filter(Char::isDigit).take(7) },
+                            label = { Text("Durasi (detik)") }, singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = targets[index], onClick = { targets[index] = true }, label = { Text("Akhirnya ON") })
+                            FilterChip(selected = !targets[index], onClick = { targets[index] = false }, label = { Text("Akhirnya OFF") })
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(enabled = busyChannel != index, onClick = {
+                                val seconds = durations[index].toLongOrNull() ?: 0L
+                                if (seconds !in 1..604800) { Toast.makeText(context, "Durasi harus 1–604800 detik", Toast.LENGTH_SHORT).show() }
+                                else scope.launch { busyChannel = index; communication.writeAutomationPin(device, 4 + index, "${if (targets[index]) "ON" else "OFF"},$seconds").onFailure { Toast.makeText(context, "Gagal: ${it.message}", Toast.LENGTH_LONG).show() }.onSuccess { Toast.makeText(context, "Timer CH${index + 1} dikirim", Toast.LENGTH_SHORT).show() }; busyChannel = -1 }
+                            }) { Text("Mulai timer") }
+                            OutlinedButton(enabled = busyChannel != index, onClick = {
+                                scope.launch { busyChannel = index; communication.writeAutomationPin(device, 4 + index, "CANCEL").onFailure { Toast.makeText(context, "Gagal: ${it.message}", Toast.LENGTH_LONG).show() }.onSuccess { Toast.makeText(context, "Timer dibatalkan", Toast.LENGTH_SHORT).show() }; busyChannel = -1 }
+                            }) { Text("Batalkan") }
+                        }
+                    } else {
+                        OutlinedTextField(value = onTimes[index], onValueChange = { onTimes[index] = it.take(5) }, label = { Text("Waktu ON (HH:mm)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = offTimes[index], onValueChange = { offTimes[index] = it.take(5) }, label = { Text("Waktu OFF (HH:mm)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (enabled[index]) "Jadwal aktif" else "Jadwal nonaktif")
+                            Switch(checked = enabled[index], onCheckedChange = { enabled[index] = it })
+                        }
+                        Button(enabled = busyChannel != index, modifier = Modifier.fillMaxWidth(), onClick = {
+                            fun minute(value: String): Int? {
+                                val parts = value.split(":")
+                                if (parts.size != 2) return null
+                                val h = parts[0].toIntOrNull() ?: return null
+                                val m = parts[1].toIntOrNull() ?: return null
+                                return if (h in 0..23 && m in 0..59) h * 60 + m else null
+                            }
+                            val on = minute(onTimes[index]); val off = minute(offTimes[index])
+                            if (on == null || off == null || on == off) { Toast.makeText(context, "Isi jam HH:mm yang valid dan waktu ON/OFF harus berbeda", Toast.LENGTH_LONG).show() }
+                            else scope.launch {
+                                busyChannel = index
+                                val result = communication.writeAutomationPin(device, 8 + index, on.toString()).mapCatching { communication.writeAutomationPin(device, 12 + index, off.toString()).getOrThrow() }.mapCatching { communication.writeAutomationPin(device, 16 + index, if (enabled[index]) "1" else "0").getOrThrow() }
+                                result.onSuccess { Toast.makeText(context, "Jadwal CH${index + 1} tersimpan di ESP32", Toast.LENGTH_SHORT).show() }.onFailure { Toast.makeText(context, "Gagal menyimpan: ${it.message}", Toast.LENGTH_LONG).show() }
+                                busyChannel = -1
+                            }
+                        }) { Text("Simpan jadwal") }
+                    }
+                }
+            }
+        }
+        Text("Catatan: jadwal yang dikirim memakai waktu lokal ESP32 (NTP). Saat ini firmware mendukung rentang ON/OFF harian, termasuk melewati tengah malam.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
