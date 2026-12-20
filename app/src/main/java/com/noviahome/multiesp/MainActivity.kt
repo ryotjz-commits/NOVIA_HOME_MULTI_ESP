@@ -533,7 +533,8 @@ fun NoviaApp() {
                             Triple("Kontrol", Icons.Default.Tune, 1),
                             Triple("Timer", Icons.Default.Timer, 2),
                             Triple("Jadwal", Icons.Default.CalendarMonth, 3),
-                            Triple("Monitor", Icons.Default.ShowChart, 4)
+                            Triple("Monitor", Icons.Default.ShowChart, 4),
+                            Triple("Listrik", Icons.Default.Bolt, 5)
                         )
                         destinations.forEach { (label, icon, section) ->
                             NavigationBarItem(
@@ -746,13 +747,19 @@ fun NoviaApp() {
                                 clockNow = automationClockNow
                             )
                         }
-                        item(key = "power-monitor-${selectedDevice.id}") {
+                    } else if (selectedSection == 5) {
+                        item(key = "power-monitor") {
                             PowerMonitorPanel(
                                 devices = devices,
                                 snapshots = powerSnapshots,
                                 sessions = powerSessions,
                                 onSetWatt = { deviceId, relayIndex, watt ->
-                                    powerEngine.setWatt(deviceId, relayIndex, powerSnapshots.firstOrNull { it.deviceId == deviceId && it.relayIndex == relayIndex }?.relayName ?: "Relay ${relayIndex + 1}", watt)
+                                    powerEngine.setWatt(
+                                        deviceId,
+                                        relayIndex,
+                                        powerSnapshots.firstOrNull { it.deviceId == deviceId && it.relayIndex == relayIndex }?.relayName ?: "Relay ${relayIndex + 1}",
+                                        watt
+                                    )
                                     powerRefresh++
                                 },
                                 onReset = {
