@@ -34,7 +34,7 @@ class PowerMonitorEngine(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("power_monitor_v1", Context.MODE_PRIVATE)
 
     companion object {
-        private const val DEFAULT_TARIFF = 605.0
+        private const val DEFAULT_TARIFF = 415.0
         private const val HISTORY_LIMIT = 500
     }
 
