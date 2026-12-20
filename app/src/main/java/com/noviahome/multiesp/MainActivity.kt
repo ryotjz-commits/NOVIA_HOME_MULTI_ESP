@@ -1436,7 +1436,7 @@ private fun AutomationPanel(
     val scope = rememberCoroutineScope()
     val names = device.relayNames.split(',')
     var busyChannel by remember(device.id, section) { mutableIntStateOf(-1) }
-    val durations = remember(device.id) { mutableStateListOf("60", "60", "60", "60") }
+    val durations = remember(device.id) { mutableStateListOf("1", "1", "1", "1") }
     val targets = remember(device.id) { mutableStateListOf(true, true, true, true) }
     val onTimes = remember(device.id) { mutableStateListOf("08:00", "08:00", "08:00", "08:00") }
     val offTimes = remember(device.id) { mutableStateListOf("17:00", "17:00", "17:00", "17:00") }
@@ -1450,19 +1450,43 @@ private fun AutomationPanel(
     }
 
     LaunchedEffect(device.id, section) {
-        if (section == 2 && (device.protocol == BLYNK || device.protocol == BLYNK_MQTT_CONVERTER)) {
-            for (i in 0 until minOf(device.relayCount, 4)) {
-                communication.readAutomationPin(device, 8 + i).onSuccess { raw ->
-                    val minutes = raw.trim().toIntOrNull()
-                    if (minutes != null && minutes in 0..1439) onTimes[i] = "%02d:%02d".format(minutes / 60, minutes % 60)
-                    scheduleOnTimes["${device.id}:$i"] = onTimes[i]
+        if ((section == 1 || section == 2) &&
+            (device.protocol == BLYNK || device.protocol == BLYNK_MQTT_CONVERTER)) {
+            while (isActive) {
+                for (i in 0 until minOf(device.relayCount, 4)) {
+                    communication.readAutomationPin(device, 20 + i).onSuccess { raw ->
+                        val fields = raw.trim().trim('[', ']', '"').split(',').map { it.trim().trim('"') }
+                        if (fields.isNotEmpty()) {
+                            val scheduleIsEnabled = fields[0] == "1"
+                            enabled[i] = scheduleIsEnabled
+                            scheduleEnabled["${device.id}:$i"] = scheduleIsEnabled
+                        }
+                        if (fields.size >= 6) {
+                            val timerActive = fields[1] == "1"
+                            val remainingSeconds = fields[2].toLongOrNull()?.coerceIn(0L, 604800L) ?: 0L
+                            val targetOn = fields[3] == "1"
+                            val key = "${device.id}:$i"
+                            if (timerActive && remainingSeconds > 0L) {
+                                timerDeadlines[key] = System.currentTimeMillis() + remainingSeconds * 1000L
+                                timerTargets[key] = targetOn
+                            } else {
+                                timerDeadlines.remove(key)
+                                timerTargets.remove(key)
+                            }
+                            val onMinute = fields[4].toIntOrNull()
+                            val offMinute = fields[5].toIntOrNull()
+                            if (onMinute != null && onMinute in 0..1439) {
+                                onTimes[i] = "%02d:%02d".format(onMinute / 60, onMinute % 60)
+                                scheduleOnTimes[key] = onTimes[i]
+                            }
+                            if (offMinute != null && offMinute in 0..1439) {
+                                offTimes[i] = "%02d:%02d".format(offMinute / 60, offMinute % 60)
+                                scheduleOffTimes[key] = offTimes[i]
+                            }
+                        }
+                    }
                 }
-                communication.readAutomationPin(device, 12 + i).onSuccess { raw ->
-                    val minutes = raw.trim().toIntOrNull()
-                    if (minutes != null && minutes in 0..1439) offTimes[i] = "%02d:%02d".format(minutes / 60, minutes % 60)
-                    scheduleOffTimes["${device.id}:$i"] = offTimes[i]
-                }
-                communication.readAutomationPin(device, 16 + i).onSuccess { raw -> enabled[i] = raw.trim().trim('[', ']', '\"') == "1"; scheduleEnabled["${device.id}:$i"] = enabled[i] }
+                delay(if (section == 1) 10_000L else 30_000L)
             }
         }
     }
@@ -1490,14 +1514,14 @@ private fun AutomationPanel(
                             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(if (timerRunning) "TIMER AKTIF" else "TIMER NONAKTIF", color = if (timerRunning) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
-                                    Text(if (timerRunning) "Aksi akhir: ${if (targets[index]) "ON" else "OFF"}" else "Belum ada timer berjalan", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(if (timerRunning) "Aksi akhir: ${if (timerTargets[timerKey] ?: targets[index]) "ON" else "OFF"}" else "Belum ada timer berjalan", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Text(if (timerRunning) formatCountdown(remaining) else "—:—:—", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             }
                         }
                         OutlinedTextField(
                             value = durations[index], onValueChange = { v -> durations[index] = v.filter(Char::isDigit).take(7) },
-                            label = { Text("Durasi (detik)") }, singleLine = true,
+                            label = { Text("Durasi (menit)") }, singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth()
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1506,9 +1530,19 @@ private fun AutomationPanel(
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(enabled = busyChannel != index, onClick = {
-                                val seconds = durations[index].toLongOrNull() ?: 0L
-                                if (seconds !in 1..604800) { Toast.makeText(context, "Durasi harus 1–604800 detik", Toast.LENGTH_SHORT).show() }
-                                else scope.launch { busyChannel = index; communication.writeAutomationPin(device, 4 + index, "${if (targets[index]) "ON" else "OFF"},$seconds").onFailure { Toast.makeText(context, "Gagal: ${it.message}", Toast.LENGTH_LONG).show() }.onSuccess { timerDeadlines["${device.id}:$index"] = System.currentTimeMillis() + seconds * 1000L; timerTargets["${device.id}:$index"] = targets[index]; Toast.makeText(context, "Timer CH${index + 1} dikirim", Toast.LENGTH_SHORT).show() }; busyChannel = -1 }
+                                val minutes = durations[index].toLongOrNull() ?: 0L
+                                if (minutes !in 1..10080) { Toast.makeText(context, "Durasi harus 1–10080 menit (maksimal 7 hari)", Toast.LENGTH_SHORT).show() }
+                                else scope.launch {
+                                    busyChannel = index
+                                    communication.writeAutomationPin(device, 4 + index, "${if (targets[index]) "ON" else "OFF"},$minutes")
+                                        .onFailure { Toast.makeText(context, "Gagal: ${it.message}", Toast.LENGTH_LONG).show() }
+                                        .onSuccess {
+                                            timerDeadlines["${device.id}:$index"] = System.currentTimeMillis() + minutes * 60_000L
+                                            timerTargets["${device.id}:$index"] = targets[index]
+                                            Toast.makeText(context, "Timer CH${index + 1}: $minutes menit", Toast.LENGTH_SHORT).show()
+                                        }
+                                    busyChannel = -1
+                                }
                             }) { Text("Mulai timer") }
                             OutlinedButton(enabled = busyChannel != index, onClick = {
                                 scope.launch { busyChannel = index; communication.writeAutomationPin(device, 4 + index, "CANCEL").onFailure { Toast.makeText(context, "Gagal: ${it.message}", Toast.LENGTH_LONG).show() }.onSuccess { timerDeadlines.remove("${device.id}:$index"); timerTargets.remove("${device.id}:$index"); Toast.makeText(context, "Timer dibatalkan", Toast.LENGTH_SHORT).show() }; busyChannel = -1 }
