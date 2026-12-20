@@ -1,10 +1,15 @@
 package com.noviahome.multiesp
 
 import android.os.Bundle
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceError
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -44,6 +49,9 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Menu
@@ -65,6 +73,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -178,6 +187,12 @@ fun NoviaApp() {
     val recentEvents by eventDao.observeRecent().collectAsState(initial = emptyList())
     var showHistory by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    val localPrefs = remember { context.getSharedPreferences("local_webview", android.content.Context.MODE_PRIVATE) }
+    var localIp by remember { mutableStateOf(localPrefs.getString("esp_ip", "192.168.4.1") ?: "192.168.4.1") }
+    var localModeOpen by remember { mutableStateOf(false) }
+    var localRefreshKey by remember { mutableIntStateOf(0) }
+    var localIpDialog by remember { mutableStateOf(false) }
+    BackHandler(enabled = localModeOpen) { localModeOpen = false }
 
     var darkMode by remember { mutableStateOf(true) }
     var editorOpen by remember { mutableStateOf(false) }
@@ -341,6 +356,22 @@ fun NoviaApp() {
                                 onClick = { scope.launch { drawerState.close() }; showSettings = true },
                                 modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                             )
+                            NavigationDrawerItem(
+                                icon = { Icon(Icons.Default.WifiOff, contentDescription = null) },
+                                label = { Text("Mode Offline / Lokal") },
+                                selected = localModeOpen,
+                                onClick = { scope.launch { drawerState.close() }; localIpDialog = true },
+                                modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                            )
+                            if (localModeOpen) {
+                                NavigationDrawerItem(
+                                    icon = { Icon(Icons.Default.Hub, contentDescription = null) },
+                                    label = { Text("Kembali ke Dashboard APK") },
+                                    selected = false,
+                                    onClick = { scope.launch { drawerState.close() }; localModeOpen = false },
+                                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                                )
+                            }
                             HorizontalDivider(modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp), color = MaterialTheme.colorScheme.outlineVariant)
                             if (devices.isNotEmpty()) {
                                 Text(
@@ -406,7 +437,12 @@ fun NoviaApp() {
                             containerColor = Color.Transparent
                         ),
                         title = {
-                            Row(
+                            if (localModeOpen) {
+                                Column {
+                                    Text("Mode Offline / Lokal", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                                    Text("Dashboard ESP32 • $localIp", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            } else Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
@@ -450,6 +486,12 @@ fun NoviaApp() {
                             }
                         },
                         actions = {
+                            if (localModeOpen) {
+                                FilledTonalIconButton(onClick = { localRefreshKey++ }, shape = RoundedCornerShape(12.dp)) {
+                                    Icon(Icons.Default.Refresh, contentDescription = "Muat ulang dashboard lokal")
+                                }
+                                Spacer(Modifier.width(8.dp))
+                            } else {
                             FilledTonalIconButton(
                                 onClick = { showHistory = true },
                                 shape = RoundedCornerShape(12.dp)
@@ -467,11 +509,13 @@ fun NoviaApp() {
                                 Icon(Icons.Default.Settings, contentDescription = "Pengaturan aplikasi")
                             }
                             Spacer(Modifier.width(8.dp))
+                            }
                         }
                     )
                 }
             },
             bottomBar = {
+                if (!localModeOpen) {
                     NavigationBar(
                         containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
                         contentColor = MaterialTheme.colorScheme.onSurface,
@@ -508,9 +552,12 @@ fun NoviaApp() {
                             )
                         }
                     }
+                }
             }
         ) { padding ->
-            Column(
+            if (localModeOpen) {
+                LocalWebViewScreen(localIp, localRefreshKey, Modifier.fillMaxSize().padding(padding)) { localIpDialog = true }
+            } else Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
@@ -766,6 +813,41 @@ fun NoviaApp() {
             )
         }
 
+        if (localIpDialog) {
+            var editedIp by remember(localIpDialog, localIp) { mutableStateOf(localIp) }
+            AlertDialog(
+                onDismissRequest = { localIpDialog = false },
+                icon = { Icon(Icons.Default.Language, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                title = { Text("Alamat ESP32 Lokal", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Masukkan IP ESP32 yang terhubung ke jaringan Wi-Fi yang sama dengan HP.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        OutlinedTextField(value = editedIp, onValueChange = { editedIp = it.trim() }, singleLine = true,
+                            label = { Text("IP address") }, placeholder = { Text("192.168.4.1") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
+                        Text("Contoh: 192.168.4.1 atau 192.168.1.50:80", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val candidate = editedIp.removePrefix("http://").removePrefix("https://").trim().trimEnd('/')
+                        val valid = candidate.matches(Regex("^(\\d{1,3}\\.){3}\\d{1,3}(:\\d{1,5})?$")) &&
+                            candidate.substringBefore(':').split('.').all { it.toIntOrNull() in 0..255 } &&
+                            candidate.substringAfter(':', "80").toIntOrNull()?.let { it in 1..65535 } == true
+                        if (valid) {
+                            localIp = candidate
+                            localPrefs.edit().putString("esp_ip", candidate).apply()
+                            localModeOpen = true
+                            localIpDialog = false
+                            localRefreshKey++
+                        } else Toast.makeText(context, "Format IP atau port tidak valid", Toast.LENGTH_SHORT).show()
+                    }) { Text("Simpan & Buka") }
+                },
+                dismissButton = { TextButton(onClick = { localIpDialog = false }) { Text("Batal") } },
+                shape = RoundedCornerShape(26.dp)
+            )
+        }
+
         if (showHistory) {
             HistoryDialog(
                 events = recentEvents,
@@ -889,6 +971,66 @@ fun NoviaApp() {
                     }
                 }
             )
+        }
+    }
+}
+
+@Composable
+private fun LocalWebViewScreen(ipAddress: String, refreshKey: Int, modifier: Modifier = Modifier, onEditAddress: () -> Unit) {
+    val context = LocalContext.current
+    val host = ipAddress.substringBefore(':')
+    val port = ipAddress.substringAfter(':', "80")
+    val targetUrl = "http://$host" + if (port == "80") "" else ":$port"
+    var pageError by remember(ipAddress, refreshKey) { mutableStateOf<String?>(null) }
+    var loading by remember(ipAddress, refreshKey) { mutableStateOf(true) }
+
+    Column(modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("Koneksi Lokal", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(targetUrl, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            OutlinedButton(onClick = onEditAddress) { Text("Ubah IP") }
+        }
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (pageError != null) {
+            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Dashboard ESP32 belum dapat dibuka", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(pageError.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Pastikan HP terhubung ke Wi-Fi ESP32/router yang sama dan alamat IP benar.", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        key(ipAddress, refreshKey) {
+            AndroidView(modifier = Modifier.fillMaxSize(), factory = {
+                WebView(context).apply {
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.loadsImagesAutomatically = true
+                    settings.allowFileAccess = false
+                    settings.allowContentAccess = false
+                    settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    settings.javaScriptCanOpenWindowsAutomatically = false
+                    webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                            val uri = request.url
+                            return !(uri.scheme == "http" && uri.host == host)
+                        }
+                        override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                            loading = true
+                            pageError = null
+                        }
+                        override fun onPageFinished(view: WebView, url: String?) { loading = false }
+                        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                            if (request.isForMainFrame) {
+                                loading = false
+                                pageError = "Tidak dapat terhubung ke $targetUrl (${error.description})."
+                            }
+                        }
+                    }
+                    loadUrl(targetUrl)
+                }
+            })
         }
     }
 }
