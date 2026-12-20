@@ -1,99 +1,90 @@
-# N2 Smart Multi-ESP — v1.6.0
+# N2 IOT — ESP32 DevKit V1
 
-Android application foundation for dynamic multi-device ESP32 management.
+Firmware modular untuk ESP32 DevKit V1, dashboard lokal AP, 4 relay ACTIVE HIGH, tombol fisik, Blynk, timer, dan jadwal harian.
 
-## v1.5.0 changes
+## Build otomatis GitHub Actions
+Workflow `.github/workflows/build.yml` memasang Arduino CLI, ESP32 core, library Blynk, lalu menyalin sketch ke folder staging bernama `N2_IOT` sebelum compile. Ini menghindari error Arduino CLI ketika nama repository GitHub berbeda dari nama file `.ino` (misalnya repository `N2-firmware-`). Workflow mendukung dua susunan: folder `N2_IOT/` di root repository, atau isi project langsung di root repository. Hasil build tersedia sebagai artifact `N2_IOT-firmware`.
 
-- Added persistent relay activity history in Room (command requests and observed state changes).
-- Added a dashboard history dialog with recent events and a clear-history action.
-- Added Room migration 2→3 to create indexed relay event storage without destructive migration.
-- History is capped to the latest 300 events in the observation query; older events remain stored until manually cleared or pruned.
+## Struktur
+- `N2_IOT.ino` — urutan setup/loop utama.
+- `src/config.h` — pin, AP, NTP, konstanta.
+- `src/storage.*` — Preferences/NVS.
+- `src/relay.*` — satu pintu perubahan status relay.
+- `src/button.*` — tombol debounce.
+- `src/wifi_manager.*` — AP + STA dan scan WiFi.
+- `src/web_dashboard.*` — web UI dan API.
+- `src/blynk_manager.*` — koneksi Blynk dan V0–V3.
+- `src/timer_schedule.*` — timer dan jadwal.
 
-## v1.6.0 changes
+## Library
+- ESP32 Arduino core (board package `esp32` oleh Espressif Systems)
+- Blynk library (Blynk by Volodymyr Shymanskyy)
+- `WiFi`, `WebServer`, `Preferences` dan `time` disediakan oleh ESP32 core.
 
-- Added a distinct **Blynk MQTT Data Converter** configuration mode.
-- In converter mode, ESP32 uses Blynk MQTT credentials and custom converter topics, while Android uses Blynk Device HTTPS API for datastream control/readback. This avoids opening a second MQTT session with the same device Auth Token.
-- Converter mapping is stored per relay in `mqttTopics` as `DatastreamName|commandTopic` pairs; `blynkVirtualPins` stores the corresponding Virtual Pins used by the app's HTTPS API.
-- The selected regional host is also used as the HTTPS API host in converter mode.
-- Standard Blynk MQTT Device API and standalone MQTT remain separate modes.
+## GitHub Actions
+1. Buat repository, lalu upload seluruh folder project `N2_IOT` beserta `.github` (boleh sebagai folder `N2_IOT/` atau isinya langsung ke root repository).
+2. Push ke branch `main` atau jalankan Actions manual. Workflow akan menyiapkan folder sketch dengan nama yang sesuai otomatis.
+3. Buka tab Actions → workflow Build N2 IOT → unduh artifact `N2_IOT-firmware`.
+4. Ekstrak artifact dan upload file `.bin` dengan esptool/ESP Flash Download Tool. Untuk compile lokal Arduino IDE, buka `N2_IOT.ino` dengan struktur folder tetap utuh.
 
-## v1.4.0 changes
+## Akses dan konfigurasi
+- AP selalu aktif: SSID `N2 IOT`, password `12345678`, dashboard `http://192.168.4.1`.
+- Isi SSID/password WiFi dan kredensial Blynk di dashboard. Tekan Simpan & Restart setelah konfigurasi.
+- Blynk Virtual Pin V0–V3 masing-masing CH1–CH4.
+- Template ID/Name disimpan dinamis di NVS sebagai metadata. Koneksi runtime memakai Auth Token melalui `Blynk.config(token)`; Template ID/Name tidak dapat dijadikan pengganti token pada koneksi runtime standar Blynk.
 
-- MQTT adapters now use Paho's extended callback and restore subscriptions after automatic reconnect. This is required because both adapters use clean MQTT sessions.
-- Device communication sessions are serialized per device to avoid duplicate adapter creation when monitoring and user controls happen at the same time.
-- Network operations for different devices no longer share one global lock, so a slow broker does not block all other device sessions.
-- Communication sessions are removed when their Room device records disappear.
-- Version metadata updated to 1.4.0 (versionCode 6).
+## Catatan teknis penting
+- Relay ACTIVE HIGH: HIGH=ON, LOW=OFF. Status disimpan setiap ada perubahan dan dipulihkan sebelum jaringan dimulai.
+- Tombol memakai INPUT_PULLUP, aktif LOW, debounce 50 ms.
+- NTP memakai WIB (UTC+7). Jadwal harian baru berjalan setelah waktu berhasil tersinkron.
+- Pemulihan timer setelah reboot memakai checkpoint sisa durasi yang disimpan setiap 60 detik; karena jam monotonic millis() di-reset saat boot, tambahan waktu setelah listrik padam dibatasi sekitar satu menit. Untuk timer yang harus akurat melewati restart/padam, diperlukan RTC atau timestamp epoch NTP.
+- WebServer bawaan ESP32 bersifat polling di loop; operasi scan WiFi dapat memerlukan beberapa detik. Hindari menjalankan scan berulang.
+- Untuk beban induktif/mains, gunakan isolasi, sekering, enclosure, dan wiring sesuai standar keselamatan.
 
-## Capabilities retained from v1.3.0
-
-- Room-backed dynamic device registry without a hard-coded 10-device UI limit.
-- AES-GCM credential storage backed by Android Keystore.
-- Per-device protocol selection: Blynk Device HTTPS API, Blynk Device MQTT API, Blynk MQTT Data Converter, or standalone MQTT broker.
-- Individually editable relay names and per-relay Virtual Pin / MQTT topic mappings.
-- Dashboard relay ON/OFF controls. A command being accepted is not treated as confirmation of physical relay state.
-- Per-device monitoring interval and actual state parsing from recognized payloads (`1/0`, `true/false`, `on/off`, `high/low`).
-- MQTT 3.1.1, optional TLS for standalone broker, QoS 1 commands, and automatic reconnect.
-
-## Configuration mapping
-
-- Blynk HTTPS: one Virtual Pin per relay, e.g. `V0,V1,V2,V3`.
-- Blynk Device MQTT: one Blynk Datastream name per relay, e.g. `Relay1,Relay2`.
-- Blynk MQTT Data Converter: Virtual Pins per relay for APK HTTPS access, plus `DatastreamName|commandTopic` mapping per relay for the cloud converter.
-- Standalone MQTT: comma-separated `command-topic|status-topic` pairs, one pair per relay.
-- MQTT command payloads sent by the app: `1` (ON), `0` (OFF).
-- Firmware must publish the resulting physical relay state to the configured status topic/datastream. Broker delivery acknowledgement alone is not physical-state confirmation.
-
-## Important limitations / test requirements
-
-- The connection indicator is inferred from successful relay-status reads; it is not a dedicated heartbeat or Last Will protocol.
-- MQTT subscriptions are restored after Paho automatic reconnect. Actual broker behavior still needs testing with the user's broker and ESP32 firmware.
-- Blynk Device MQTT uses username `device`, password = device Auth Token, TLS, and the configured server/port. Do not run two simultaneous MQTT client sessions using the same Blynk device Auth Token.
-- Blynk server/region configuration must match the user's Blynk device region.
-- Monitoring currently runs while the Android application process is active. It is not a guaranteed always-on background service.
-- Physical relay behavior, network stability, and credential handling must be tested on real hardware before production use.
-
-## Build
-
-Open the project in Android Studio with JDK 17 and Android SDK 35, then run `gradle assembleDebug` (or import the project and use the Gradle task). The repository does not include a Gradle wrapper. CI workflow is configured to build a debug APK with Gradle 8.9.
+## Jadwal Harian Mandiri per Channel
+- CH1, CH2, CH3, dan CH4 memiliki status aktif/nonaktif serta jam ON/OFF yang disimpan terpisah di Preferences.
+- Dashboard menampilkan waktu ON/OFF, apakah channel sedang berada dalam periode ON, status output relay, dan perkiraan menit menuju pergantian berikutnya.
+- Jadwal mendukung rentang melewati tengah malam (contoh 22:00 sampai 06:00).
+- Waktu mengikuti konfigurasi WIB (UTC+7) dan memerlukan sinkronisasi NTP.
 
 
-## v1.6.0 limitations
+## Stabilitas koneksi (revisi)
 
-- Converter mode assumes the user's Blynk Data Converter script updates the configured datastreams and publishes matching custom command topics. The APK does not execute the converter script.
-- ESP32 firmware must publish actual relay state through the converter uplink topic; the app reads the corresponding Blynk Virtual Pin.
-- The uplink JSON topic and JSON field mapping remain configured in the Blynk Console script and ESP32 firmware, not in the APK.
-- Example converter mapping for the four relays from the supplied script: `Lampu Luar|novia/lampu1/set,lampu tengah|novia/lampu2/set,Lampu kamar|novia/lampu3/set,Kipas Angin|novia/kipas/set`; Virtual Pins might be `V0,V1,V2,V3` only if those are the pins assigned to the corresponding Blynk datastreams.
-- Example uplink JSON topic `novia/status` and fields `l1`, `l2`, `l3`, `k1` remain defined in the user's converter script/ESP32 firmware.
-- Build and physical-device integration must be verified in CI and on hardware.
+- Menyimpan SSID/password Wi-Fi tidak memulai koneksi. Tekan **Hubungkan** secara terpisah untuk satu percobaan koneksi.
+- Menyimpan Auth Token Blynk tidak memulai login. Tekan **Hubungkan Blynk** untuk satu percobaan login.
+- Koneksi Wi-Fi memiliki batas waktu 20 detik. Jika gagal, percobaan dihentikan dan AP lokal tetap aktif. Tidak ada retry otomatis dengan kredensial yang salah.
+- Koneksi Blynk menggunakan satu percobaan singkat (maksimum sekitar 1,5 detik) per klik. Jika token salah, tidak ada loop retry otomatis.
+- Scan Wi-Fi dijalankan asynchronous agar tidak menahan loop utama selama pemindaian.
+- Pemeriksaan waktu jadwal menggunakan timeout 0 ms agar loop utama tidak tertahan menunggu NTP.
+- Perubahan relay yang tidak mengubah status tidak menulis ulang NVS, mengurangi penulisan flash yang tidak perlu.
+- Saat boot, level output dipersiapkan sebelum pin diubah menjadi OUTPUT untuk mengurangi risiko glitch.
 
-## v1.5.0 limitations
-
-- Command history records that the app submitted a command; it does not imply the physical relay changed. State-change history is recorded only when polling observes a different recognized state from a previously known state.
-- Events are local to the Android app and are removed when their device record is deleted.
-- Grouping by room and push notifications are not included in this release.
-
-## v1.6.1 – Blynk MQTT Data Converter form fix
-
-- Converter mode now validates the APK's HTTPS Virtual Pins as V0, V1, V2, V3 (one per relay).
-- The custom MQTT mapping field is optional because the APK's Converter mode uses Blynk HTTPS API; the Data Converter script in Blynk Console performs Datastream-to-custom-topic mapping.
-- Selecting Converter mode keeps/defaults the Virtual Pin list to V0..Vn rather than replacing it with Relay1..RelayN.
-- The device form displays a specific validation hint when a required field is missing, instead of leaving SIMPAN disabled without explanation.
-- Blynk region host defaults to sgp1.blynk.cloud, port 8883 and TLS enabled.
-
-## v1.7.0 – Modern dashboard & monitoring
-
-- Refreshed dashboard palette with a cleaner modern dark/light appearance.
-- Added a per-device monitoring panel showing inferred connection state, protocol, configured polling interval, number of relays with known state, and last polling time.
-- Added explicit explanatory status text: connectivity is inferred from successful relay-status reads and is not a dedicated Blynk heartbeat.
-- Existing Timer and Jadwal controls remain available in their dedicated tabs. Timer and schedule commands still depend on compatible ESP32 firmware/datastream mappings.
-- Monitoring remains active while the Android app process is active; it is not an always-on background service.
+Setelah mengganti password router atau Auth Token, simpan dahulu lalu tekan tombol Hubungkan yang sesuai. Jika koneksi gagal, dashboard lokal tetap tersedia di **192.168.4.1** melalui AP **N2 IOT**.
 
 
-## v1.8.0 – Tab monitoring dan countdown otomatisasi
+### Kebijakan reconnect setelah revisi stabilitas
+- WiFi salah pada percobaan pertama: tidak ada retry otomatis. AP lokal tetap aktif.
+- Setelah WiFi pernah berhasil terhubung, putus router memicu pemulihan otomatis dengan jeda 15 detik per percobaan.
+- Token Blynk salah pada login manual pertama: tidak ada retry otomatis.
+- Jika token pernah berhasil login, lalu WiFi/router terputus, Blynk menunggu WiFi pulih dan mencoba reconnect singkat setiap 15 detik.
+- Mengganti token melalui dashboard menghapus status token tervalidasi; token baru harus dihubungkan manual sekali.
 
-- Monitoring koneksi dipindahkan ke tab tersendiri setelah Kontrol, Timer, dan Jadwal.
-- Ringkasan perangkat tetap berada di tab Kontrol agar halaman monitoring lebih fokus.
-- Tab Timer menampilkan status aktif/nonaktif, target akhir ON/OFF, dan countdown setelah perintah timer berhasil diterima. Countdown timer berjalan selama layar fitur terbuka; status timer lokal tidak dipulihkan setelah aplikasi ditutup atau perangkat berganti.
-- Tab Jadwal menampilkan status aktif/nonaktif dan countdown menuju aksi ON/OFF berikutnya berdasarkan jam lokal perangkat Android.
-- Countdown jadwal merupakan estimasi sisi aplikasi dari waktu yang tersimpan; eksekusi jadwal tetap dilakukan oleh firmware ESP32.
+
+## Kontrak timer Blynk dan dashboard (revisi)
+- Timer selalu dikirim dalam satuan menit pada Android, dashboard lokal, dan Blynk: `ON,minutes` atau `OFF,minutes` pada V4–V7.
+- Rentang valid adalah 1–10080 menit (maksimal 7 hari). Firmware mengonversi menit menjadi milidetik secara internal.
+- V16–V19 menerima enable jadwal (`0`/`1`). V20–V23 mengembalikan CSV `scheduleEnabled,timerActive,remainingSeconds,timerTarget,onMinute,offMinute` dan harus bertipe String/Text. Pisahkan datastream status dari datastream perintah agar tidak terjadi konflik.
+
+- Timer aktif menyimpan checkpoint sisa waktu ke NVS setiap 60 detik, bukan setiap loop, untuk membatasi penulisan flash sambil mempertahankan pemulihan setelah restart.
+
+### Pemetaan Blynk untuk APK N2 IOT
+| Virtual Pin | Fungsi | Tipe datastream |
+|---|---|---|
+| V0–V3 | Status/perintah relay CH1–CH4 | Integer (0/1) |
+| V4–V7 | Perintah timer `ON,menit`, `OFF,menit`, atau `CANCEL` | String |
+| V8–V11 | Waktu ON CH1–CH4 (menit sejak 00:00) | Integer |
+| V12–V15 | Waktu OFF CH1–CH4 (menit sejak 00:00) | Integer |
+| V16–V19 | Enable jadwal CH1–CH4 (0/1) | Integer |
+| V20–V23 | Status otomatisasi CSV (6 field) | String |
+
+Pastikan datastream V4–V7 dan V20–V23 bertipe String. V20–V23 adalah output status saja dan tidak boleh dipakai sebagai input perintah.
