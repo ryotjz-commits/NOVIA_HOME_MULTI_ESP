@@ -208,6 +208,7 @@ fun NoviaApp() {
     val relayStates = remember { mutableStateMapOf<String, Boolean>() }
     val relayBusy = remember { mutableStateMapOf<String, Boolean>() }
     val powerEngine = remember { PowerMonitorEngine(context) }
+    val localStateClient = remember { LocalEspStateClient() }
     var powerRefresh by remember { mutableIntStateOf(0) }
     val deviceConnectivity = remember { mutableStateMapOf<Long, Boolean>() }
     val deviceLastPoll = remember { mutableStateMapOf<Long, Long>() }
@@ -278,6 +279,29 @@ fun NoviaApp() {
                 }
             }
             delay(1000)
+        }
+    }
+
+    // Local ESP32 state is an additional Power Monitor source. It supplements the
+    // configured Blynk/MQTT reader and keeps energy tracking available without internet.
+    LaunchedEffect(localIp, selectedDeviceId, devices) {
+        val localDevice = devices.firstOrNull { it.id == selectedDeviceId }
+        if (localDevice != null) {
+            while (isActive) {
+                runCatching { localStateClient.readRelayStates(localIp) }
+                    .onSuccess { states ->
+                        states.take(localDevice.relayCount).forEachIndexed { relayIndex, state ->
+                            if (state != null) {
+                                val relayName = localDevice.relayNames.split(',').getOrNull(relayIndex)
+                                    ?.trim().orEmpty().ifBlank { "Relay ${relayIndex + 1}" }
+                                powerEngine.updateRelay(localDevice.id, relayIndex, relayName, state)
+                                relayStates["${localDevice.id}:$relayIndex"] = state
+                            }
+                        }
+                        powerRefresh++
+                    }
+                delay(2000)
+            }
         }
     }
 
@@ -753,6 +777,7 @@ fun NoviaApp() {
                                 devices = devices,
                                 snapshots = powerSnapshots,
                                 sessions = powerSessions,
+                                tariff = powerEngine.tariff(),
                                 onSetWatt = { deviceId, relayIndex, watt ->
                                     powerEngine.setWatt(
                                         deviceId,
@@ -1179,13 +1204,14 @@ private fun PowerMonitorPanel(
     devices: List<EspDeviceEntity>,
     snapshots: List<RelayPowerSnapshot>,
     sessions: List<PowerSession>,
+    tariff: Double,
     onSetWatt: (Long, Int, Double) -> Unit,
     onReset: () -> Unit
 ) {
     var showResetConfirm by remember { mutableStateOf(false) }
     val activeWatt = snapshots.filter { it.isOn }.sumOf { it.watt }
     val totalWh = snapshots.sumOf { it.energyWh }
-    val totalCost = totalWh / 1000.0 * 415.0
+    val totalCost = totalWh / 1000.0 * tariff
     val rupiah = java.text.NumberFormat.getNumberInstance(java.util.Locale("id", "ID"))
     val deviceNames = devices.associate { it.id to it.name }
 
@@ -1214,7 +1240,7 @@ private fun PowerMonitorPanel(
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("ESTIMASI BIAYA TOTAL RUMAH", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
                     Text("Rp ${rupiah.format(totalCost)}", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.ExtraBold)
-                    Text("Tarif asumsi Rp415/kWh • dihitung dari watt konfigurasi", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Tarif asumsi Rp${rupiah.format(tariff)}/kWh • dihitung dari watt konfigurasi", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
