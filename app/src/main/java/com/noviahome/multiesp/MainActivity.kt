@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.LightMode
@@ -1421,6 +1422,7 @@ private fun MonitoringMetric(modifier: Modifier, icon: ImageVector, label: Strin
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AutomationPanel(
     device: EspDeviceEntity,
@@ -1435,7 +1437,10 @@ private fun AutomationPanel(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val names = device.relayNames.split(',')
-    var busyChannel by remember(device.id, section) { mutableIntStateOf(-1) }
+    val count = minOf(device.relayCount, 4)
+    var selected by remember(device.id, section) { mutableIntStateOf(0) }
+    var expanded by remember { mutableStateOf(false) }
+    var busy by remember(device.id, section) { mutableStateOf(false) }
     val durations = remember(device.id) { mutableStateListOf("1", "1", "1", "1") }
     val targets = remember(device.id) { mutableStateListOf(true, true, true, true) }
     val onTimes = remember(device.id) { mutableStateListOf("08:00", "08:00", "08:00", "08:00") }
@@ -1443,45 +1448,30 @@ private fun AutomationPanel(
     val enabled = remember(device.id) { mutableStateListOf(false, false, false, false) }
     var clockNow by remember(device.id) { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(device.id) {
-        while (isActive) {
-            clockNow = System.currentTimeMillis()
-            delay(1000)
-        }
+        while (isActive) { clockNow = System.currentTimeMillis(); delay(1000) }
     }
-
     LaunchedEffect(device.id, section) {
-        if ((section == 1 || section == 2) &&
-            (device.protocol == BLYNK || device.protocol == BLYNK_MQTT_CONVERTER)) {
+        if (device.protocol == BLYNK || device.protocol == BLYNK_MQTT_CONVERTER) {
             while (isActive) {
-                for (i in 0 until minOf(device.relayCount, 4)) {
+                for (i in 0 until count) {
                     communication.readAutomationPin(device, 20 + i).onSuccess { raw ->
                         val fields = raw.trim().trim('[', ']', '"').split(',').map { it.trim().trim('"') }
                         if (fields.isNotEmpty()) {
-                            val scheduleIsEnabled = fields[0] == "1"
-                            enabled[i] = scheduleIsEnabled
-                            scheduleEnabled["${device.id}:$i"] = scheduleIsEnabled
+                            enabled[i] = fields[0] == "1"
+                            scheduleEnabled["${device.id}:$i"] = enabled[i]
                         }
                         if (fields.size >= 6) {
-                            val timerActive = fields[1] == "1"
-                            val remainingSeconds = fields[2].toLongOrNull()?.coerceIn(0L, 604800L) ?: 0L
-                            val targetOn = fields[3] == "1"
                             val key = "${device.id}:$i"
-                            if (timerActive && remainingSeconds > 0L) {
-                                timerDeadlines[key] = System.currentTimeMillis() + remainingSeconds * 1000L
-                                timerTargets[key] = targetOn
-                            } else {
-                                timerDeadlines.remove(key)
-                                timerTargets.remove(key)
+                            val seconds = fields[2].toLongOrNull()?.coerceIn(0L, 604800L) ?: 0L
+                            if (fields[1] == "1" && seconds > 0L) {
+                                timerDeadlines[key] = System.currentTimeMillis() + seconds * 1000L
+                                timerTargets[key] = fields[3] == "1"
+                            } else { timerDeadlines.remove(key); timerTargets.remove(key) }
+                            fields[4].toIntOrNull()?.takeIf { it in 0..1439 }?.let {
+                                onTimes[i] = "%02d:%02d".format(it / 60, it % 60); scheduleOnTimes[key] = onTimes[i]
                             }
-                            val onMinute = fields[4].toIntOrNull()
-                            val offMinute = fields[5].toIntOrNull()
-                            if (onMinute != null && onMinute in 0..1439) {
-                                onTimes[i] = "%02d:%02d".format(onMinute / 60, onMinute % 60)
-                                scheduleOnTimes[key] = onTimes[i]
-                            }
-                            if (offMinute != null && offMinute in 0..1439) {
-                                offTimes[i] = "%02d:%02d".format(offMinute / 60, offMinute % 60)
-                                scheduleOffTimes[key] = offTimes[i]
+                            fields[5].toIntOrNull()?.takeIf { it in 0..1439 }?.let {
+                                offTimes[i] = "%02d:%02d".format(it / 60, it % 60); scheduleOffTimes[key] = offTimes[i]
                             }
                         }
                     }
@@ -1490,105 +1480,118 @@ private fun AutomationPanel(
             }
         }
     }
-
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val index = selected.coerceIn(0, (count - 1).coerceAtLeast(0))
+    val channelName = names.getOrNull(index)?.trim().orEmpty().ifBlank { "CH${index + 1}" }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(if (section == 1) "Timer Otomatis" else "Jadwal Harian", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Text("Perangkat: ${device.name}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Perangkat: ${device.name}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         if (device.protocol != BLYNK && device.protocol != BLYNK_MQTT_CONVERTER) {
             Text("Fitur ini memerlukan koneksi Blynk HTTPS.", color = MaterialTheme.colorScheme.error)
         }
-        (0 until minOf(device.relayCount, 4)).forEach { index ->
-            val channelName = names.getOrNull(index)?.trim().orEmpty().ifBlank { "CH${index + 1}" }
-            Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("${channelName} • Channel ${index + 1}", fontWeight = FontWeight.Bold)
-                    if (section == 1) {
-                        val timerKey = "${device.id}:$index"
-                        val remaining = ((timerDeadlines[timerKey] ?: 0L) - clockNow).coerceAtLeast(0L) / 1000L
-                        val timerRunning = (timerDeadlines[timerKey] ?: 0L) > clockNow
-                        if (!timerRunning && timerDeadlines.containsKey(timerKey)) timerDeadlines.remove(timerKey)
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = (if (timerRunning) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.surfaceVariant).copy(alpha = 0.18f)
-                        ) {
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(if (timerRunning) "TIMER AKTIF" else "TIMER NONAKTIF", color = if (timerRunning) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
-                                    Text(if (timerRunning) "Aksi akhir: ${if (timerTargets[timerKey] ?: targets[index]) "ON" else "OFF"}" else "Belum ada timer berjalan", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Text(if (timerRunning) formatCountdown(remaining) else "—:—:—", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                        OutlinedTextField(
-                            value = durations[index], onValueChange = { v -> durations[index] = v.filter(Char::isDigit).take(7) },
-                            label = { Text("Durasi (menit)") }, singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth()
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(selected = targets[index], onClick = { targets[index] = true }, label = { Text("Akhirnya ON") })
-                            FilterChip(selected = !targets[index], onClick = { targets[index] = false }, label = { Text("Akhirnya OFF") })
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(enabled = busyChannel != index, onClick = {
-                                val minutes = durations[index].toLongOrNull() ?: 0L
-                                if (minutes !in 1..10080) { Toast.makeText(context, "Durasi harus 1–10080 menit (maksimal 7 hari)", Toast.LENGTH_SHORT).show() }
-                                else scope.launch {
-                                    busyChannel = index
-                                    communication.writeAutomationPin(device, 4 + index, "${if (targets[index]) "ON" else "OFF"},$minutes")
-                                        .onFailure { Toast.makeText(context, "Gagal: ${it.message}", Toast.LENGTH_LONG).show() }
-                                        .onSuccess {
-                                            timerDeadlines["${device.id}:$index"] = System.currentTimeMillis() + minutes * 60_000L
-                                            timerTargets["${device.id}:$index"] = targets[index]
-                                            Toast.makeText(context, "Timer CH${index + 1}: $minutes menit", Toast.LENGTH_SHORT).show()
-                                        }
-                                    busyChannel = -1
-                                }
-                            }) { Text("Mulai timer") }
-                            OutlinedButton(enabled = busyChannel != index, onClick = {
-                                scope.launch { busyChannel = index; communication.writeAutomationPin(device, 4 + index, "CANCEL").onFailure { Toast.makeText(context, "Gagal: ${it.message}", Toast.LENGTH_LONG).show() }.onSuccess { timerDeadlines.remove("${device.id}:$index"); timerTargets.remove("${device.id}:$index"); Toast.makeText(context, "Timer dibatalkan", Toast.LENGTH_SHORT).show() }; busyChannel = -1 }
-                            }) { Text("Batalkan") }
-                        }
-                    } else {
-                        val scheduleCountdown = remember(clockNow, onTimes[index], offTimes[index], enabled[index]) {
-                            nextScheduleCountdown(onTimes[index], offTimes[index], enabled[index], clockNow)
-                        }
-                        Surface(shape = RoundedCornerShape(12.dp), color = (if (enabled[index]) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.surfaceVariant).copy(alpha = 0.18f)) {
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(if (enabled[index]) "JADWAL AKTIF" else "JADWAL NONAKTIF", color = if (enabled[index]) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
-                                    Text(if (enabled[index]) "Menuju ${scheduleCountdown.second}" else "Aktifkan untuk menjalankan", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Text(if (enabled[index]) formatCountdown(scheduleCountdown.first) else "—:—:—", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                        OutlinedTextField(value = onTimes[index], onValueChange = { onTimes[index] = it.take(5); scheduleOnTimes["${device.id}:$index"] = onTimes[index] }, label = { Text("Waktu ON (HH:mm)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(value = offTimes[index], onValueChange = { offTimes[index] = it.take(5); scheduleOffTimes["${device.id}:$index"] = offTimes[index] }, label = { Text("Waktu OFF (HH:mm)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                            Text(if (enabled[index]) "Jadwal aktif" else "Jadwal nonaktif")
-                            Switch(checked = enabled[index], onCheckedChange = { enabled[index] = it; scheduleEnabled["${device.id}:$index"] = it })
-                        }
-                        Button(enabled = busyChannel != index, modifier = Modifier.fillMaxWidth(), onClick = {
-                            fun minute(value: String): Int? {
-                                val parts = value.split(":")
-                                if (parts.size != 2) return null
-                                val h = parts[0].toIntOrNull() ?: return null
-                                val m = parts[1].toIntOrNull() ?: return null
-                                return if (h in 0..23 && m in 0..59) h * 60 + m else null
-                            }
-                            val on = minute(onTimes[index]); val off = minute(offTimes[index])
-                            if (on == null || off == null || on == off) { Toast.makeText(context, "Isi jam HH:mm yang valid dan waktu ON/OFF harus berbeda", Toast.LENGTH_LONG).show() }
-                            else scope.launch {
-                                busyChannel = index
-                                val result = communication.writeAutomationPin(device, 8 + index, on.toString()).mapCatching { communication.writeAutomationPin(device, 12 + index, off.toString()).getOrThrow() }.mapCatching { communication.writeAutomationPin(device, 16 + index, if (enabled[index]) "1" else "0").getOrThrow() }
-                                result.onSuccess { Toast.makeText(context, "Jadwal CH${index + 1} tersimpan di ESP32", Toast.LENGTH_SHORT).show() }.onFailure { Toast.makeText(context, "Gagal menyimpan: ${it.message}", Toast.LENGTH_LONG).show() }
-                                busyChannel = -1
-                            }
-                        }) { Text("Simpan jadwal") }
+        ElevatedCard {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("PILIH CHANNEL", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
+                    OutlinedTextField(value = "${index + 1}. $channelName", onValueChange = {}, readOnly = true,
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) }, modifier = Modifier.menuAnchor().fillMaxWidth(), singleLine = true)
+                    ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        (0 until count).forEach { i -> DropdownMenuItem(text = { Text("CH${i + 1} · ${names.getOrNull(i)?.trim().orEmpty().ifBlank { "Channel ${i + 1}" }}") }, onClick = { selected = i; expanded = false }) }
                     }
+                }
+                val key = "${device.id}:$index"
+                if (section == 1) {
+                    val remaining = ((timerDeadlines[key] ?: 0L) - clockNow).coerceAtLeast(0L) / 1000L
+                    val running = (timerDeadlines[key] ?: 0L) > clockNow
+                    if (!running && timerDeadlines.containsKey(key)) timerDeadlines.remove(key)
+                    StatusAutomationBox(if (running) "TIMER AKTIF" else "TIMER NONAKTIF",
+                        if (running) "Aksi akhir: ${if (timerTargets[key] ?: targets[index]) "ON" else "OFF"}" else "Belum ada timer berjalan",
+                        if (running) formatCountdown(remaining) else "—:—:—", running)
+                    OutlinedTextField(value = durations[index], onValueChange = { durations[index] = it.filter(Char::isDigit).take(7) },
+                        label = { Text("Durasi (menit)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = targets[index], onClick = { targets[index] = true }, label = { Text("Akhir ON") })
+                        FilterChip(selected = !targets[index], onClick = { targets[index] = false }, label = { Text("Akhir OFF") })
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(enabled = !busy, modifier = Modifier.weight(1f), onClick = {
+                            val minutes = durations[index].toLongOrNull() ?: 0L
+                            if (minutes !in 1..10080) Toast.makeText(context, "Durasi harus 1–10080 menit", Toast.LENGTH_SHORT).show()
+                            else scope.launch { busy = true
+                                communication.writeAutomationPin(device, 4 + index, "${if (targets[index]) "ON" else "OFF"},$minutes")
+                                    .onSuccess { timerDeadlines[key] = System.currentTimeMillis() + minutes * 60_000L; timerTargets[key] = targets[index]; Toast.makeText(context, "Timer CH${index + 1} dimulai", Toast.LENGTH_SHORT).show() }
+                                    .onFailure { Toast.makeText(context, "Gagal: ${it.message}", Toast.LENGTH_LONG).show() }
+                                busy = false
+                            }
+                        }) { Text("Mulai timer") }
+                        OutlinedButton(enabled = !busy, onClick = { scope.launch { busy = true
+                            communication.writeAutomationPin(device, 4 + index, "CANCEL")
+                                .onSuccess { timerDeadlines.remove(key); timerTargets.remove(key); Toast.makeText(context, "Timer dibatalkan", Toast.LENGTH_SHORT).show() }
+                                .onFailure { Toast.makeText(context, "Gagal: ${it.message}", Toast.LENGTH_LONG).show() }
+                            busy = false
+                        } }) { Text("Batalkan") }
+                    }
+                } else {
+                    val countdown = nextScheduleCountdown(onTimes[index], offTimes[index], enabled[index], clockNow)
+                    StatusAutomationBox(if (enabled[index]) "JADWAL AKTIF" else "JADWAL NONAKTIF",
+                        if (enabled[index]) "Berikutnya: ${countdown.second}" else "Jadwal belum diaktifkan",
+                        if (enabled[index]) formatCountdown(countdown.first) else "—:—:—", enabled[index])
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = onTimes[index], onValueChange = { onTimes[index] = it.take(5); scheduleOnTimes[key] = onTimes[index] }, label = { Text("Jam ON") }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = offTimes[index], onValueChange = { offTimes[index] = it.take(5); scheduleOffTimes[key] = offTimes[index] }, label = { Text("Jam OFF") }, singleLine = true, modifier = Modifier.weight(1f))
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Aktifkan jadwal", fontWeight = FontWeight.Medium)
+                        Switch(checked = enabled[index], onCheckedChange = { enabled[index] = it; scheduleEnabled[key] = it })
+                    }
+                    Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
+                        fun minute(value: String): Int? { val p = value.split(":"); if (p.size != 2) return null; val h = p[0].toIntOrNull() ?: return null; val m = p[1].toIntOrNull() ?: return null; return if (h in 0..23 && m in 0..59) h * 60 + m else null }
+                        val on = minute(onTimes[index]); val off = minute(offTimes[index])
+                        if (on == null || off == null || on == off) Toast.makeText(context, "Jam harus valid (HH:mm) dan berbeda", Toast.LENGTH_LONG).show()
+                        else scope.launch { busy = true
+                            val result = communication.writeAutomationPin(device, 8 + index, on.toString())
+                                .mapCatching { communication.writeAutomationPin(device, 12 + index, off.toString()).getOrThrow() }
+                                .mapCatching { communication.writeAutomationPin(device, 16 + index, if (enabled[index]) "1" else "0").getOrThrow() }
+                            result.onSuccess { Toast.makeText(context, "Jadwal CH${index + 1} tersimpan", Toast.LENGTH_SHORT).show() }
+                                .onFailure { Toast.makeText(context, "Gagal menyimpan: ${it.message}", Toast.LENGTH_LONG).show() }
+                            busy = false
+                        }
+                    }) { Text("Simpan jadwal") }
                 }
             }
         }
-        Text("Catatan: jadwal yang dikirim memakai waktu lokal ESP32 (NTP). Saat ini firmware mendukung rentang ON/OFF harian, termasuk melewati tengah malam.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("STATUS SEMUA CHANNEL", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+        (0 until count).forEach { i ->
+            val key = "${device.id}:$i"
+            val running = (timerDeadlines[key] ?: 0L) > clockNow
+            val rem = ((timerDeadlines[key] ?: 0L) - clockNow).coerceAtLeast(0L) / 1000L
+            val name = names.getOrNull(i)?.trim().orEmpty().ifBlank { "CH${i + 1}" }
+            Card(onClick = { selected = i }) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("CH${i + 1} · $name", fontWeight = FontWeight.SemiBold)
+                        Text(if (section == 1) { if (running) "Timer ${if (timerTargets[key] == true) "ON" else "OFF"} · ${formatCountdown(rem)}" else "Timer nonaktif" }
+                            else if (enabled[i]) "Jadwal ${onTimes[i]} ON · ${offTimes[i]} OFF" else "Jadwal nonaktif",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (i == index) Icon(Icons.Default.Edit, contentDescription = "Channel dipilih", tint = MaterialTheme.colorScheme.primary)
+                    else Text(if (section == 1) if (running) "AKTIF" else "—" else if (enabled[i]) "AKTIF" else "—", style = MaterialTheme.typography.labelSmall, color = if ((section == 1 && running) || (section != 1 && enabled[i])) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        Text("Jadwal menggunakan waktu lokal ESP32 (NTP), termasuk rentang yang melewati tengah malam.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun StatusAutomationBox(title: String, subtitle: String, value: String, active: Boolean) {
+    Surface(shape = RoundedCornerShape(12.dp), color = (if (active) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.surfaceVariant).copy(alpha = 0.16f)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, color = if (active) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        }
     }
 }
 
