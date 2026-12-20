@@ -1185,7 +1185,7 @@ private fun PowerMonitorPanel(
     var showResetConfirm by remember { mutableStateOf(false) }
     val activeWatt = snapshots.filter { it.isOn }.sumOf { it.watt }
     val totalWh = snapshots.sumOf { it.energyWh }
-    val totalCost = totalWh / 1000.0 * 605.0
+    val totalCost = totalWh / 1000.0 * 415.0
     val rupiah = java.text.NumberFormat.getNumberInstance(java.util.Locale("id", "ID"))
     val deviceNames = devices.associate { it.id to it.name }
 
@@ -1214,7 +1214,7 @@ private fun PowerMonitorPanel(
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("ESTIMASI BIAYA TOTAL RUMAH", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
                     Text("Rp ${rupiah.format(totalCost)}", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.ExtraBold)
-                    Text("Tarif asumsi Rp605/kWh • dihitung dari watt konfigurasi", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Tarif asumsi Rp415/kWh • dihitung dari watt konfigurasi", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
