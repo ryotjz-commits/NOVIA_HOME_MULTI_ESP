@@ -24,7 +24,7 @@ class BlynkMqttAdapter(private val config: DeviceConnectionConfig) : ProtocolAda
                 "Isi nama Datastream untuk setiap relay"
             }
             val uri = "ssl://${config.mqttHost}:${config.mqttPort}"
-            val id = config.mqttClientId.ifBlank { "" }
+            val id = config.mqttClientId.ifBlank { "novia-${config.deviceId.take(16)}" }
             val mqtt = MqttAsyncClient(uri, id, MemoryPersistence())
             val options = MqttConnectOptions().apply {
                 isCleanSession = true

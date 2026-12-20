@@ -32,7 +32,7 @@ object ProtocolAdapterFactory {
             protocol = device.protocol,
             relayMappings = relayMappings,
             blynkToken = token,
-            blynkServer = if (device.protocol == BLYNK_MQTT_CONVERTER) "https://${device.mqttHost}" else "https://blynk.cloud",
+            blynkServer = if (device.protocol == BLYNK_MQTT_CONVERTER) "https://${device.mqttHost.removePrefix("https://").removePrefix("http://").trimEnd('/')}" else "https://blynk.cloud",
             mqttHost = if (device.protocol == BLYNK_MQTT && device.mqttHost.isBlank()) "blynk.cloud" else device.mqttHost,
             mqttPort = if (device.protocol == BLYNK_MQTT && device.mqttPort == 1883) 8883 else device.mqttPort,
             mqttUsername = if (device.protocol == BLYNK_MQTT && device.mqttUsername.isBlank()) "device" else device.mqttUsername,
@@ -42,10 +42,8 @@ object ProtocolAdapterFactory {
         )
         return when (device.protocol) {
             BLYNK, BLYNK_MQTT_CONVERTER -> BlynkHttpAdapter(config)
-            BLYNK_MQTT, MQTT_BROKER -> error(
-                "Perangkat ini masih memakai konfigurasi MQTT lama. Buka Pengaturan Perangkat, " +
-                    "pilih Blynk Cloud HTTPS API, periksa Virtual Pin V0–V3, lalu simpan."
-            )
+            BLYNK_MQTT -> BlynkMqttAdapter(config)
+            MQTT_BROKER -> MqttBrokerAdapter(config)
             else -> error("Protokol tidak dikenal: ${device.protocol}")
         }
     }

@@ -11,8 +11,12 @@ class BlynkHttpAdapter(private val config: DeviceConnectionConfig) : ProtocolAda
     override suspend fun connect(): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching<Unit> {
             require(config.blynkToken.isNotBlank()) { "Blynk Auth Token belum diisi" }
-            require(config.blynkServer.startsWith("https://")) { "Blynk server harus HTTPS" }
-            config.relayMappings.firstOrNull()?.blynkVirtualPin?.takeIf(String::isNotBlank)?.let { request("get", it) }
+            require(config.blynkServer.startsWith("https://", ignoreCase = true)) { "Blynk server harus HTTPS" }
+            require(config.relayMappings.isNotEmpty()) { "Mapping relay belum dikonfigurasi" }
+            require(config.relayMappings.all { it.blynkVirtualPin.matches(Regex("(?i)^v\\d+$")) }) {
+                "Setiap relay harus memiliki Virtual Pin Blynk yang valid (contoh V0, V1)"
+            }
+            config.relayMappings.forEach { request("get", it.blynkVirtualPin) }
             Unit
         }
     }
@@ -37,10 +41,10 @@ class BlynkHttpAdapter(private val config: DeviceConnectionConfig) : ProtocolAda
     }
 
 
-    /** Writes an automation command to a fixed N2 IOT virtual pin (V4..V19). */
+    /** Writes an automation command to a fixed N2 IOT virtual pin (V4..V23). */
     suspend fun writeAutomationPin(pinNumber: Int, value: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching<Unit> {
-            require(pinNumber in 4..19) { "Virtual Pin otomatisasi harus V4 sampai V19" }
+            require(pinNumber in 4..23) { "Virtual Pin otomatisasi harus V4 sampai V23" }
             request("update", "v$pinNumber", value)
             Unit
         }
@@ -48,7 +52,7 @@ class BlynkHttpAdapter(private val config: DeviceConnectionConfig) : ProtocolAda
 
     suspend fun readAutomationPin(pinNumber: Int): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            require(pinNumber in 4..19) { "Virtual Pin otomatisasi harus V4 sampai V19" }
+            require(pinNumber in 4..23) { "Virtual Pin otomatisasi harus V4 sampai V23" }
             request("get", "v$pinNumber").trim().trim('[', ']', '\"')
         }
     }
