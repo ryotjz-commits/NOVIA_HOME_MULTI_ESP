@@ -207,6 +207,8 @@ fun NoviaApp() {
     val communication = remember { DeviceCommunicationManager() }
     val relayStates = remember { mutableStateMapOf<String, Boolean>() }
     val relayBusy = remember { mutableStateMapOf<String, Boolean>() }
+    val powerEngine = remember { PowerMonitorEngine(context) }
+    var powerRefresh by remember { mutableIntStateOf(0) }
     val deviceConnectivity = remember { mutableStateMapOf<Long, Boolean>() }
     val deviceLastPoll = remember { mutableStateMapOf<Long, Long>() }
     // Shared automation state keeps the Kontrol and Monitoring tabs in sync.
@@ -252,6 +254,8 @@ fun NoviaApp() {
                                 if (parsed != null) {
                                     val previous = relayStates[key]
                                     relayStates[key] = parsed
+                                    val relayNameForPower = device.relayNames.split(',').getOrNull(relayIndex)?.trim().orEmpty().ifBlank { "Relay ${relayIndex + 1}" }
+                                    powerEngine.updateRelay(device.id, relayIndex, relayNameForPower, parsed)
                                     if (previous != null && previous != parsed) {
                                         val relayName = device.relayNames.split(',').getOrNull(relayIndex)?.trim().orEmpty().ifBlank { "Relay ${relayIndex + 1}" }
                                         eventDao.insert(
@@ -290,6 +294,8 @@ fun NoviaApp() {
     val onlineDevices = remember(devices, deviceConnectivity.toMap()) {
         devices.count { deviceConnectivity[it.id] == true }
     }
+    val powerSnapshots = remember(devices, automationClockNow, powerRefresh) { powerEngine.snapshots(devices, automationClockNow) }
+    val powerSessions = remember(powerRefresh, automationClockNow) { powerEngine.recentSessions(12) }
     val selectedDevice = devices.firstOrNull { it.id == selectedDeviceId } ?: devices.firstOrNull()
     val selectedDeviceIndex = devices.indexOfFirst { it.id == selectedDevice?.id }.coerceAtLeast(0)
     val dashboardListState = rememberLazyListState()
@@ -740,6 +746,21 @@ fun NoviaApp() {
                                 clockNow = automationClockNow
                             )
                         }
+                        item(key = "power-monitor-${selectedDevice.id}") {
+                            PowerMonitorPanel(
+                                devices = devices,
+                                snapshots = powerSnapshots,
+                                sessions = powerSessions,
+                                onSetWatt = { deviceId, relayIndex, watt ->
+                                    powerEngine.setWatt(deviceId, relayIndex, powerSnapshots.firstOrNull { it.deviceId == deviceId && it.relayIndex == relayIndex }?.relayName ?: "Relay ${relayIndex + 1}", watt)
+                                    powerRefresh++
+                                },
+                                onReset = {
+                                    powerEngine.resetAll(devices)
+                                    powerRefresh++
+                                }
+                            )
+                        }
                     } else {
                         item(key = "automation-${selectedDevice.id}-$selectedSection") {
                             AutomationPanel(
@@ -1143,6 +1164,137 @@ private fun FleetMonitoringOverview(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PowerMonitorPanel(
+    devices: List<EspDeviceEntity>,
+    snapshots: List<RelayPowerSnapshot>,
+    sessions: List<PowerSession>,
+    onSetWatt: (Long, Int, Double) -> Unit,
+    onReset: () -> Unit
+) {
+    var showResetConfirm by remember { mutableStateOf(false) }
+    val activeWatt = snapshots.filter { it.isOn }.sumOf { it.watt }
+    val totalWh = snapshots.sumOf { it.energyWh }
+    val totalCost = totalWh / 1000.0 * 605.0
+    val rupiah = java.text.NumberFormat.getNumberInstance(java.util.Locale("id", "ID"))
+    val deviceNames = devices.associate { it.id to it.name }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 3.dp
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("POWER MONITOR", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
+                    Text("Estimasi konsumsi listrik", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
+                Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.secondaryContainer) {
+                    Text("MANUAL RESET", modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer, fontWeight = FontWeight.Bold)
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                PowerMetric(Modifier.weight(1f), "Beban aktif", "${"%.1f".format(activeWatt)} W")
+                PowerMetric(Modifier.weight(1f), "Energi akumulasi", "${"%.4f".format(totalWh / 1000.0)} kWh")
+            }
+            Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("ESTIMASI BIAYA TOTAL RUMAH", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
+                    Text("Rp ${rupiah.format(totalCost)}", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.ExtraBold)
+                    Text("Tarif asumsi Rp605/kWh • dihitung dari watt konfigurasi", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Text("KONFIGURASI BEBAN PER RELAY", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            snapshots.forEach { item ->
+                RelayWattConfigRow(
+                    snapshot = item,
+                    deviceName = deviceNames[item.deviceId].orEmpty(),
+                    onSave = { watt -> onSetWatt(item.deviceId, item.relayIndex, watt) }
+                )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("RIWAYAT SESI RELAY", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                Text("${sessions.size} terakhir", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (sessions.isEmpty()) {
+                Text("Belum ada sesi ON–OFF yang tercatat. Riwayat muncul setelah relay menyala lalu mati.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                sessions.forEach { session ->
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(session.relayName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Text("${"%.4f".format(session.energyWh / 1000.0)} kWh", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                        }
+                        Text("${deviceNames[session.deviceId] ?: "Perangkat ${session.deviceId}"} • ${session.watt} W • ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(session.startedAt))}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            OutlinedButton(onClick = { showResetConfirm = true }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.Refresh, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Reset akumulasi & riwayat")
+            }
+            Text("Catatan: angka merupakan estimasi berdasarkan watt yang dimasukkan, bukan hasil pengukuran meter PLN. Saat status relay tidak terbaca, perhitungan menunggu pembacaan berikutnya.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    if (showResetConfirm) {
+        AlertDialog(
+            onDismissRequest = { showResetConfirm = false },
+            title = { Text("Reset konsumsi listrik?") },
+            text = { Text("Total energi dan riwayat semua relay akan dihapus. Konfigurasi watt tetap tersimpan. Relay yang sedang ON akan mulai dihitung dari waktu reset.") },
+            confirmButton = {
+                TextButton(onClick = { onReset(); showResetConfirm = false }) { Text("Reset") }
+            },
+            dismissButton = { TextButton(onClick = { showResetConfirm = false }) { Text("Batal") } }
+        )
+    }
+}
+
+@Composable
+private fun PowerMetric(modifier: Modifier, label: String, value: String) {
+    Surface(modifier = modifier, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun RelayWattConfigRow(snapshot: RelayPowerSnapshot, deviceName: String, onSave: (Double) -> Unit) {
+    var wattText by remember(snapshot.deviceId, snapshot.relayIndex) { mutableStateOf(if (snapshot.watt == 0.0) "" else snapshot.watt.toString()) }
+    var error by remember(snapshot.deviceId, snapshot.relayIndex) { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(snapshot.relayName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                Text("$deviceName • ${if (snapshot.isOn) "ON" else "OFF"} • ${"%.5f".format(snapshot.energyWh / 1000.0)} kWh • Rp ${java.text.NumberFormat.getNumberInstance(java.util.Locale("id", "ID")).format(snapshot.costRupiah)}", style = MaterialTheme.typography.labelSmall, color = if (snapshot.isOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            OutlinedTextField(
+                value = wattText,
+                onValueChange = { input -> wattText = input.filter { it.isDigit() || it == '.' || it == ',' }; error = false },
+                modifier = Modifier.width(104.dp),
+                label = { Text("Watt") },
+                suffix = { Text("W") },
+                singleLine = true,
+                isError = error,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+            )
+            Spacer(Modifier.width(6.dp))
+            IconButton(onClick = {
+                val parsed = wattText.replace(',', '.').toDoubleOrNull()
+                if (parsed == null || parsed !in 0.0..10000.0) error = true else { onSave(parsed); error = false }
+            }) { Icon(Icons.Default.CheckCircle, contentDescription = "Simpan watt relay", tint = MaterialTheme.colorScheme.primary) }
+        }
+        if (error) Text("Masukkan watt antara 0–10000.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
     }
 }
 
