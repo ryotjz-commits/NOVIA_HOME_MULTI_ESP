@@ -652,9 +652,9 @@ fun NoviaApp() {
                     state = dashboardListState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 16.dp),
-                    contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                        .padding(horizontal = 20.dp),
+                    contentPadding = PaddingValues(top = 18.dp, bottom = 32.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp)
                 ) {
                     if (selectedSection == 1) {
                         // System overview belongs to the Kontrol tab; monitoring has its own tab.
@@ -694,6 +694,15 @@ fun NoviaApp() {
                             )
                         }
                     } else if (selectedSection == 0) {
+                        item(key = "home-overview-${selectedDevice.id}") {
+                            DashboardSummaryHeader(
+                                modifier = Modifier.fillMaxWidth(),
+                                totalDevices = devices.size,
+                                onlineDevices = onlineDevices,
+                                activeRelays = activeRelays,
+                                totalRelays = totalRelays
+                            )
+                        }
                         item(key = "simple-switches-${selectedDevice.id}") {
                             PremiumRelayDashboard(
                                 device = selectedDevice,
@@ -1628,7 +1637,7 @@ private fun AutomationPanel(
             val rem = ((timerDeadlines[key] ?: 0L) - clockNow).coerceAtLeast(0L) / 1000L
             val name = names.getOrNull(i)?.trim().orEmpty().ifBlank { "CH${i + 1}" }
             Card(onClick = { selected = i }) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("CH${i + 1} · $name", fontWeight = FontWeight.SemiBold)
                         Text(if (section == 1) { if (running) "Timer ${if (timerTargets[key] == true) "ON" else "OFF"} · ${formatCountdown(rem)}" else "Timer nonaktif" }
@@ -1742,10 +1751,10 @@ private fun DashboardSummaryHeader(
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shadowElevation = 2.dp
+        shadowElevation = 1.dp
     ) {
         Column(
             modifier = Modifier
@@ -1769,18 +1778,21 @@ private fun DashboardSummaryHeader(
                 Column {
                     Text(
                         "Ringkasan Sistem",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                     )
-
+                    Text(
+                        "Kondisi perangkat dan relay saat ini",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
-
             }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(16.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 StatChipCard(
                     modifier = Modifier.weight(1f),
@@ -1811,19 +1823,19 @@ private fun StatChipCard(
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(28.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(12.dp))
                     .background(accentColor.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center
             ) {
@@ -1831,7 +1843,7 @@ private fun StatChipCard(
                     icon,
                     contentDescription = null,
                     tint = accentColor,
-                    modifier = Modifier.size(15.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
             Column {
@@ -1841,7 +1853,7 @@ private fun StatChipCard(
                 )
                 Text(
                     label,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -1925,10 +1937,10 @@ private fun PremiumRelayDashboard(
         null -> MaterialTheme.colorScheme.tertiary
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(26.dp),
+            shape = RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
@@ -1943,14 +1955,14 @@ private fun PremiumRelayDashboard(
                             )
                         )
                     )
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                     .padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
-                            .size(46.dp)
-                            .clip(RoundedCornerShape(15.dp))
+                            .size(52.dp)
+                            .clip(RoundedCornerShape(16.dp))
                             .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
@@ -2011,7 +2023,7 @@ private fun PremiumRelayDashboard(
         relayIndices.chunked(2).forEach { rowItems ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 rowItems.forEach { index ->
                     val key = "${device.id}:$index"
