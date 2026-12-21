@@ -238,7 +238,7 @@ fun NoviaApp() {
         while (isActive) {
             val now = SystemClock.elapsedRealtime()
             devices.forEach { device ->
-                val intervalMs = device.monitoringIntervalSec.coerceIn(1, 3600) * 1000L
+                val intervalMs = device.monitoringIntervalSec.coerceIn(5, 3600) * 1000L
                 if (now - (lastPoll[device.id] ?: 0L) >= intervalMs) {
                     lastPoll[device.id] = now
                     var successfulReads = 0
@@ -2494,7 +2494,7 @@ fun DeviceConfigDialog(
         count in 1..32 &&
         validPort != null &&
         validPort in 1..65535 &&
-        validMonitoringInterval != null && validMonitoringInterval in 1..3600 &&
+        validMonitoringInterval != null && validMonitoringInterval in 5..3600 &&
         deviceId.isNotBlank() &&
         when (protocol) {
             BLYNK -> token.isNotBlank() && pins.split(',').count { it.isNotBlank() } >= count
@@ -2740,7 +2740,7 @@ fun DeviceConfigDialog(
                         name.isBlank() -> "Nama perangkat wajib diisi."
                         count !in 1..32 -> "Jumlah relay harus 1–32."
                         validPort == null || validPort !in 1..65535 -> "Port harus 1–65535."
-                        validMonitoringInterval == null || validMonitoringInterval !in 1..3600 -> "Interval monitoring harus 1–3600 detik."
+                        validMonitoringInterval == null || validMonitoringInterval !in 5..3600 -> "Interval monitoring harus 5–3600 detik."
                         deviceId.isBlank() -> "Device ID tidak boleh kosong."
                         protocol == BLYNK_MQTT_CONVERTER && token.isBlank() -> "Blynk Auth Token wajib diisi."
                         protocol == BLYNK_MQTT_CONVERTER && host.isBlank() -> "Host Blynk wajib diisi (sgp1.blynk.cloud)."
@@ -2783,7 +2783,7 @@ fun DeviceConfigDialog(
                 ConfigField(
                     value = monitoringInterval,
                     onChange = { value -> if (value.length <= 4 && value.all(Char::isDigit)) monitoringInterval = value },
-                    label = "Interval monitoring (detik, 1–3600)",
+                    label = "Interval monitoring (detik, 5–3600)",
                     number = true
                 )
 

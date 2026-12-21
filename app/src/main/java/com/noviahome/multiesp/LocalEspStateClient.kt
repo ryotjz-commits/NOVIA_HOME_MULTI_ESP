@@ -25,25 +25,22 @@ class LocalEspStateClient {
             val root = JSONObject(body)
             val channels = root.optJSONArray("channels")
                 ?: throw IllegalStateException("Respons /api/state tidak memiliki channels")
+            require(channels.length() in 1..4) { "Jumlah channel ESP32 tidak valid" }
             buildList {
                 for (index in 0 until channels.length()) {
-                    val channel = channels.optJSONObject(index)
-                    if (channel == null || !channel.has("relay")) {
-                        add(null)
-                    } else {
-                        val raw = channel.opt("relay")
-                        val state = when (raw) {
-                            is Boolean -> raw
-                            is Number -> raw.toInt() != 0
-                            is String -> when (raw.trim().lowercase()) {
-                                "1", "true", "on", "high" -> true
-                                "0", "false", "off", "low" -> false
-                                else -> null
-                            }
+                    val entry = channels.opt(index)
+                    val raw = if (entry is JSONObject) entry.opt("relay") else entry
+                    val state = when (raw) {
+                        is Boolean -> raw
+                        is Number -> raw.toInt() != 0
+                        is String -> when (raw.trim().lowercase()) {
+                            "1", "true", "on", "high" -> true
+                            "0", "false", "off", "low" -> false
                             else -> null
                         }
-                        add(state)
+                        else -> null
                     }
+                    add(state)
                 }
             }
         } finally {
