@@ -16,7 +16,9 @@ class BlynkHttpAdapter(private val config: DeviceConnectionConfig) : ProtocolAda
             require(config.relayMappings.all { it.blynkVirtualPin.matches(Regex("(?i)^v\\d+$")) }) {
                 "Setiap relay harus memiliki Virtual Pin Blynk yang valid (contoh V0, V1)"
             }
-            config.relayMappings.forEach { request("get", it.blynkVirtualPin) }
+            // Do not probe every datastream during adapter creation. The first real
+            // read/control request validates connectivity and avoids four startup
+            // round-trips before the dashboard can become responsive.
             Unit
         }
     }
@@ -66,8 +68,8 @@ class BlynkHttpAdapter(private val config: DeviceConnectionConfig) : ProtocolAda
         }
         val connection = (URL("${config.blynkServer.trimEnd('/')}/external/api/$action?$query").openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
-            connectTimeout = 8_000
-            readTimeout = 8_000
+            connectTimeout = 4_500
+            readTimeout = 4_500
             setRequestProperty("Accept", "application/json, text/plain, */*")
         }
         try {
