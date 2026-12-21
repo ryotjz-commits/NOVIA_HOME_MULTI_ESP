@@ -2065,14 +2065,25 @@ private fun PremiumRelayDashboard(
                                     maxLines = 1
                                 )
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(if (known && isOn) "ON" else "OFF", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = accent)
-                                Switch(
-                                    checked = known && isOn,
-                                    onCheckedChange = { onRelayToggle(index, it) },
-                                    enabled = !busy
-                                )
-                            }
+                            Row(
+    modifier = Modifier.fillMaxWidth(),
+    verticalAlignment = Alignment.CenterVertically
+) {
+    Text(
+        if (known && isOn) "ON" else "OFF",
+        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+        color = accent
+    )
+
+    Spacer(Modifier.weight(1f))
+
+    Switch(
+        modifier = Modifier.padding(start = 16.dp),
+        checked = known && isOn,
+        onCheckedChange = { onRelayToggle(index, it) },
+        enabled = !busy
+    )
+}
                         }
                     }
                 }
