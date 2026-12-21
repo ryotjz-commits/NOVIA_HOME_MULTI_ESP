@@ -56,6 +56,7 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Schedule
@@ -163,6 +164,57 @@ private val PremiumLightColors = lightColorScheme(
     onErrorContainer = Color(0xFF991B1B)
 )
 
+
+private data class AccentPalette(
+    val label: String,
+    val swatch: Color,
+    val darkPrimary: Color,
+    val darkOnPrimary: Color,
+    val darkContainer: Color,
+    val darkOnContainer: Color,
+    val lightPrimary: Color,
+    val lightContainer: Color,
+    val lightOnContainer: Color
+)
+
+private val AccentPalettes = linkedMapOf(
+    "LIME" to AccentPalette("Lime", Color(0xFFD7F900), Color(0xFFD7F900), Color(0xFF202900), Color(0xFF475500), Color(0xFFF0FF9C), Color(0xFF657A00), Color(0xFFEEF8B9), Color(0xFF293400)),
+    "CYAN" to AccentPalette("Cyan", Color(0xFF00D9EE), Color(0xFF00D9EE), Color(0xFF00363C), Color(0xFF00515A), Color(0xFFB8F6FC), Color(0xFF006875), Color(0xFFB8F3F8), Color(0xFF00363C)),
+    "PINK" to AccentPalette("Pink", Color(0xFFFF329B), Color(0xFFFF329B), Color(0xFF4A0028), Color(0xFF71003E), Color(0xFFFFD9E9), Color(0xFFB00062), Color(0xFFFFD9E9), Color(0xFF3D0021)),
+    "ORANGE" to AccentPalette("Oranye", Color(0xFFFF8500), Color(0xFFFF9500), Color(0xFF452000), Color(0xFF693500), Color(0xFFFFDCC0), Color(0xFF9C4D00), Color(0xFFFFDEC5), Color(0xFF351700)),
+    "PURPLE" to AccentPalette("Ungu", Color(0xFF963BFF), Color(0xFFB77AFF), Color(0xFF31005B), Color(0xFF54218A), Color(0xFFEEDBFF), Color(0xFF7132B7), Color(0xFFEEDBFF), Color(0xFF28004A))
+)
+
+private fun themedColors(darkMode: Boolean, accentKey: String): ColorScheme {
+    val base = if (darkMode) PremiumDarkColors else PremiumLightColors
+    val accent = AccentPalettes[accentKey] ?: AccentPalettes.getValue("LIME")
+    return if (darkMode) {
+        base.copy(
+            primary = accent.darkPrimary,
+            onPrimary = accent.darkOnPrimary,
+            primaryContainer = accent.darkContainer,
+            onPrimaryContainer = accent.darkOnContainer,
+            secondary = accent.darkPrimary,
+            onSecondary = accent.darkOnPrimary,
+            secondaryContainer = accent.darkContainer,
+            onSecondaryContainer = accent.darkOnContainer,
+            tertiary = accent.darkPrimary
+        )
+    } else {
+        base.copy(
+            primary = accent.lightPrimary,
+            onPrimary = Color.White,
+            primaryContainer = accent.lightContainer,
+            onPrimaryContainer = accent.lightOnContainer,
+            secondary = accent.lightPrimary,
+            onSecondary = Color.White,
+            secondaryContainer = accent.lightContainer,
+            onSecondaryContainer = accent.lightOnContainer,
+            tertiary = accent.lightPrimary
+        )
+    }
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -201,6 +253,9 @@ fun NoviaApp() {
     }
     var themeMode by remember {
         mutableStateOf(appearancePrefs.getString("theme_mode", "SYSTEM") ?: "SYSTEM")
+    }
+    var accentTheme by remember {
+        mutableStateOf(appearancePrefs.getString("accent_theme", "LIME") ?: "LIME")
     }
     val systemDark = isSystemInDarkTheme()
     val darkMode = when (themeMode) {
@@ -333,7 +388,7 @@ fun NoviaApp() {
         }
     }
 
-    val colors = if (darkMode) PremiumDarkColors else PremiumLightColors
+    val colors = themedColors(darkMode, accentTheme)
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
 
 
@@ -377,7 +432,7 @@ fun NoviaApp() {
                                     .fillMaxWidth()
                                     .padding(horizontal = 14.dp, vertical = 10.dp)
                                     .clip(RoundedCornerShape(22.dp))
-                                    .background(Brush.linearGradient(listOf(Color(0xFF0C7770), Color(0xFF123C46))))
+                                    .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primaryContainer)))
                                     .padding(18.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
@@ -888,7 +943,10 @@ fun NoviaApp() {
                 icon = { Icon(Icons.Default.Settings, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                 title = { Text("Pengaturan Novia Home", fontWeight = FontWeight.Bold) },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Column(
+                        modifier = Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
                         Text("Atur tampilan dan pengalaman penggunaan aplikasi.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                         Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)) {
                             Column(
@@ -935,6 +993,44 @@ fun NoviaApp() {
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary
                                 )
+                            }
+                        }
+                        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Icon(Icons.Default.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Column {
+                                        Text("Warna tema", fontWeight = FontWeight.SemiBold)
+                                        Text("Pilih salah satu dari lima warna aksen.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    AccentPalettes.forEach { (key, palette) ->
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Surface(
+                                                modifier = Modifier.size(38.dp).clickable {
+                                                    accentTheme = key
+                                                    appearancePrefs.edit().putString("accent_theme", key).apply()
+                                                },
+                                                shape = CircleShape,
+                                                color = palette.swatch,
+                                                border = if (accentTheme == key) BorderStroke(3.dp, MaterialTheme.colorScheme.onSurface) else BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    if (accentTheme == key) Icon(Icons.Default.CheckCircle, contentDescription = "Terpilih", tint = Color.Black, modifier = Modifier.size(19.dp))
+                                                }
+                                            }
+                                            Text(palette.label, style = MaterialTheme.typography.labelSmall, color = if (accentTheme == key) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = if (accentTheme == key) FontWeight.Bold else FontWeight.Normal)
+                                        }
+                                    }
+                                }
                             }
                         }
                         Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)) {
