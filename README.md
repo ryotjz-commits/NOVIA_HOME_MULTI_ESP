@@ -1,4 +1,13 @@
-# NOVIA HOME — Multi ESP Controller — v2.2.4
+# NOVIA HOME — Multi ESP Controller — v2.2.5
+
+## v2.2.5 – Adaptive spacious UI foundation
+
+- Kept Adaptive theme behavior: System / Light / Dark preference remains persisted in the existing appearance preferences.
+- Increased Home dashboard spacing, card padding, corner radii, and summary-card readability.
+- Added the fleet summary card to the Home screen so device and active-relay status are visible before the relay controls.
+- Kept existing navigation destinations and all relay callbacks unchanged.
+- No Room schema, credential, Blynk HTTPS, polling, timer, schedule, Power Monitor, or local dashboard logic changes.
+- Version metadata updated to 2.2.5 (versionCode 19).
 
 ## v2.2.4 – HTTPS-only APK communication
 
