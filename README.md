@@ -146,3 +146,11 @@ Open the project in Android Studio with JDK 17 and Android SDK 35, then run `gra
 | V20–V23 | Status otomatisasi CSV | String |
 
 V20–V23 harus dibuat sebagai datastream String/Text dan dipisahkan dari V16–V19 agar perintah enable jadwal tidak tertimpa data status.
+
+
+## UI/UX v2.2.6
+
+- Bottom navigation simplified to: Home, Monitor, Jadwal, Timer, Energi.
+- The separate Kontrol destination was removed; relay control remains on Home.
+- Device edit/delete actions remain available from the Home device card.
+- Monitoring, schedule, timer, and energy destinations are mapped to their existing screens.
