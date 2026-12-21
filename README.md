@@ -1,4 +1,26 @@
-# NOVIA HOME — Multi ESP Controller — v2.2.5
+# NOVIA HOME — Multi ESP Controller — v2.2.8
+
+## v2.2.8 – Five accent color themes
+
+- Added five selectable accent palettes in App Settings: Lime, Cyan, Pink, Orange, and Purple, matching the supplied visual reference.
+- Accent selection is saved in the existing `novia_appearance` SharedPreferences under `accent_theme`; it is independent from System / Light / Dark appearance mode.
+- Applied the selected accent to the Material color scheme so primary controls, selected navigation, indicators, and accent-based cards update together.
+- Kept the existing Adaptive appearance preference and all device/relay functionality unchanged.
+- No Room schema migration, Blynk HTTPS, relay, monitoring, timer, schedule, energy engine, or local dashboard logic changes.
+- Settings content is scrollable to keep the new palette selector usable on smaller screens.
+- Version metadata updated to 2.2.8 (versionCode 22).
+
+## v2.2.7 – Device card header refinement
+
+- Reorganized the device card header vertically so the device title, location, and connection status no longer compete for horizontal space.
+- Kept device edit/delete actions and all device functionality unchanged.
+- Version metadata updated to 2.2.7 (versionCode 21).
+
+## v2.2.6 – Refined bottom navigation
+
+- Removed the redundant Control tab; relay controls remain on Home.
+- Bottom navigation order: Home, Monitor, Jadwal, Timer, Energi.
+- Version metadata updated to 2.2.6 (versionCode 20).
 
 ## v2.2.5 – Adaptive spacious UI foundation
 
