@@ -74,6 +74,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -195,7 +196,18 @@ fun NoviaApp() {
     var localIpDialog by remember { mutableStateOf(false) }
     BackHandler(enabled = localModeOpen) { localModeOpen = false }
 
-    var darkMode by remember { mutableStateOf(true) }
+    val appearancePrefs = remember {
+        context.getSharedPreferences("novia_appearance", android.content.Context.MODE_PRIVATE)
+    }
+    var themeMode by remember {
+        mutableStateOf(appearancePrefs.getString("theme_mode", "SYSTEM") ?: "SYSTEM")
+    }
+    val systemDark = isSystemInDarkTheme()
+    val darkMode = when (themeMode) {
+        "DARK" -> true
+        "LIGHT" -> false
+        else -> systemDark
+    }
     var editorOpen by remember { mutableStateOf(false) }
     var editingDevice by remember {
         mutableStateOf<EspDeviceEntity?>(null)
@@ -374,7 +386,7 @@ fun NoviaApp() {
                                         .background(Color.White.copy(alpha = 0.16f)),
                                     contentAlignment = Alignment.Center
                                 ) { Icon(Icons.Default.Hub, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp)) }
-                                Text("N2 IOT", color = Color.White, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp))
+                                Text("NOVIA HOME", color = Color.White, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp))
                                 Text("SMART HOME CONTROLLER", color = Color.White.copy(alpha = 0.78f), style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp))
                             }
                             Text("MENU UTAMA", modifier = Modifier.padding(start = 28.dp, top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
@@ -515,7 +527,7 @@ fun NoviaApp() {
                                 }
                                 Column {
                                     Text(
-                                        "N2 IOT",
+                                        "NOVIA HOME",
                                         style = MaterialTheme.typography.titleMedium.copy(
                                             fontWeight = FontWeight.Bold,
                                             letterSpacing = 0.8.sp
@@ -946,22 +958,55 @@ fun NoviaApp() {
             AlertDialog(
                 onDismissRequest = { showSettings = false },
                 icon = { Icon(Icons.Default.Settings, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                title = { Text("Pengaturan N2 IOT", fontWeight = FontWeight.Bold) },
+                title = { Text("Pengaturan Novia Home", fontWeight = FontWeight.Bold) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Text("Atur pengalaman penggunaan aplikasi.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        Text("Atur tampilan dan pengalaman penggunaan aplikasi.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                         Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)) {
-                            Row(
+                            Column(
                                 modifier = Modifier.fillMaxWidth().padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(if (darkMode) Icons.Default.DarkMode else Icons.Default.LightMode, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Tema gelap", fontWeight = FontWeight.SemiBold)
-                                    Text(if (darkMode) "Dark Premium Turquoise aktif" else "Mode terang aktif", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Icon(Icons.Default.DarkMode, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Column {
+                                        Text("Tema aplikasi", fontWeight = FontWeight.SemiBold)
+                                        Text("Pilih otomatis atau atur secara manual.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                 }
-                                Switch(checked = darkMode, onCheckedChange = { darkMode = it })
+                                listOf(
+                                    "SYSTEM" to "Ikuti sistem Android",
+                                    "LIGHT" to "Mode terang",
+                                    "DARK" to "Mode gelap"
+                                ).forEach { (value, label) ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                            .clickable {
+                                                themeMode = value
+                                                appearancePrefs.edit().putString("theme_mode", value).apply()
+                                            }
+                                            .padding(vertical = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        RadioButton(
+                                            selected = themeMode == value,
+                                            onClick = {
+                                                themeMode = value
+                                                appearancePrefs.edit().putString("theme_mode", value).apply()
+                                            }
+                                        )
+                                        Text(label, style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                }
+                                Text(
+                                    "Aktif: " + when (themeMode) {
+                                        "DARK" -> "Mode gelap"
+                                        "LIGHT" -> "Mode terang"
+                                        else -> if (systemDark) "Gelap (mengikuti sistem)" else "Terang (mengikuti sistem)"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
                             }
                         }
                         Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)) {
@@ -973,7 +1018,7 @@ fun NoviaApp() {
                                 }
                             }
                         }
-                        Text("N2 IOT • Multi ESP Controller", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("NOVIA HOME • Multi ESP Controller", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
                 confirmButton = { TextButton(onClick = { showSettings = false }) { Text("Selesai") } },
