@@ -385,7 +385,12 @@ fun NoviaApp() {
                                     modifier = Modifier.size(42.dp).clip(RoundedCornerShape(14.dp))
                                         .background(Color.White.copy(alpha = 0.16f)),
                                     contentAlignment = Alignment.Center
-                                ) { Icon(Icons.Default.Hub, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp)) }
+                                ) { Icon(
+    Icons.Default.Memory,
+    contentDescription = "NOVIA HOME Controller",
+    tint = Color.White,
+    modifier = Modifier.size(30.dp)
+) }
                                 Text("NOVIA HOME", color = Color.White, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp))
                                 Text("SMART HOME CONTROLLER", color = Color.White.copy(alpha = 0.78f), style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp))
                             }
