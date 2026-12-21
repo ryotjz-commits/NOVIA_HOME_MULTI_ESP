@@ -1,4 +1,4 @@
-# N2 Smart Multi-ESP — v1.6.0
+# NOVIA HOME — Multi ESP Controller — v1.6.0
 
 Android application foundation for dynamic multi-device ESP32 management.
 
@@ -87,7 +87,7 @@ Open the project in Android Studio with JDK 17 and Android SDK 35, then run `gra
 - Added a per-device monitoring panel showing inferred connection state, protocol, configured polling interval, number of relays with known state, and last polling time.
 - Added explicit explanatory status text: connectivity is inferred from successful relay-status reads and is not a dedicated Blynk heartbeat.
 - Existing Timer and Jadwal controls remain available in their dedicated tabs. Timer and schedule commands still depend on compatible ESP32 firmware/datastream mappings.
-- Monitoring remains active while the Android app process is active; it is not an always-on background service.
+- Monitoring remains active while the Android app process is active; it is not an always-on background service. Interval polling is clamped to at least 5 seconds per device.
 
 
 ## v1.8.0 – Tab monitoring dan countdown otomatisasi
