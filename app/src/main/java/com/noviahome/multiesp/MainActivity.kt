@@ -582,11 +582,10 @@ fun NoviaApp() {
                     ) {
                         val destinations = listOf(
                             Triple("Home", Icons.Default.PowerSettingsNew, 0),
-                            Triple("Kontrol", Icons.Default.Tune, 1),
-                            Triple("Timer", Icons.Default.Timer, 2),
-                            Triple("Jadwal", Icons.Default.CalendarMonth, 3),
-                            Triple("Monitor", Icons.Default.ShowChart, 4),
-                            Triple("Energi", Icons.Default.Bolt, 5)
+                            Triple("Monitor", Icons.Default.ShowChart, 1),
+                            Triple("Jadwal", Icons.Default.CalendarMonth, 2),
+                            Triple("Timer", Icons.Default.Timer, 3),
+                            Triple("Energi", Icons.Default.Bolt, 4)
                         )
                         destinations.forEach { (label, icon, section) ->
                             NavigationBarItem(
@@ -656,31 +655,6 @@ fun NoviaApp() {
                     contentPadding = PaddingValues(top = 18.dp, bottom = 32.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp)
                 ) {
-                    if (selectedSection == 1) {
-                        // System overview belongs to the Kontrol tab; monitoring has its own tab.
-                        item(key = "system-summary") {
-                            Spacer(Modifier.height(4.dp))
-                            DashboardSummaryHeader(
-                                modifier = Modifier.fillMaxWidth(0.94f).padding(bottom = 4.dp),
-                                totalDevices = devices.size,
-                                onlineDevices = onlineDevices,
-                                activeRelays = activeRelays,
-                                totalRelays = totalRelays
-                            )
-                        }
-                        item(key = "device-heading") {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("Perangkat Terdaftar", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-                                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)) {
-                                    Text("${devices.size} Unit", modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onPrimaryContainer)
-                                }
-                            }
-                        }
-                    }
 
                     if (selectedDevice == null) {
                         item(key = "empty-device-state") {
@@ -709,6 +683,13 @@ fun NoviaApp() {
                                 relayStates = relayStates,
                                 relayBusy = relayBusy,
                                 online = deviceConnectivity[selectedDevice.id],
+                                onEdit = {
+                                    editingDevice = selectedDevice
+                                    editorOpen = true
+                                },
+                                onDelete = {
+                                    devicePendingDelete = selectedDevice
+                                },
                                 onRelayToggle = { relayIndex, newValue ->
                                     val device = selectedDevice
                                     val stateKey = "${device.id}:$relayIndex"
@@ -734,69 +715,6 @@ fun NoviaApp() {
                             )
                         }
                     } else if (selectedSection == 1) {
-                        item(key = "selected-device-card-${selectedDevice.id}") {
-                            DeviceCard(
-                                device = selectedDevice,
-                                relayStates = relayStates.filterKeys { it.startsWith("${selectedDevice.id}:") },
-                                relayBusy = relayBusy.filterKeys { it.startsWith("${selectedDevice.id}:") },
-                                timerDeadlines = timerDeadlines,
-                                timerTargets = timerTargets,
-                                scheduleOnTimes = scheduleOnTimes,
-                                scheduleOffTimes = scheduleOffTimes,
-                                scheduleEnabled = scheduleEnabled,
-                                clockNow = automationClockNow,
-                                online = deviceConnectivity[selectedDevice.id],
-                                onRelayToggle = { relayIndex, newValue ->
-                                    val device = selectedDevice
-                                    val stateKey = "${device.id}:$relayIndex"
-                                    if (relayBusy[stateKey] != true) {
-                                        scope.launch {
-                                            relayBusy[stateKey] = true
-                                            val previousState = relayStates[stateKey]
-                                            pendingRelayStates[stateKey] = newValue to (SystemClock.elapsedRealtime() + 8_000L)
-                                            relayStates[stateKey] = newValue
-                                            communication.setRelay(device, relayIndex, newValue)
-                                                .onSuccess {
-                                                    val relayName = device.relayNames.split(',').getOrNull(relayIndex)?.trim().orEmpty().ifBlank { "Relay ${relayIndex + 1}" }
-                                                    eventDao.insert(
-                                                        RelayEventEntity(
-                                                            deviceId = device.id,
-                                                            deviceName = device.name,
-                                                            relayIndex = relayIndex,
-                                                            relayName = relayName,
-                                                            eventType = "COMMAND",
-                                                            detail = if (newValue) "ON diminta" else "OFF diminta"
-                                                        )
-                                                    )
-                                                    Toast.makeText(
-                                                        context,
-                                                        "${device.name}: perintah terkirim; menunggu status aktual",
-                                                        Toast.LENGTH_SHORT
-                                                    ).show()
-                                                }
-                                                .onFailure {
-                                                    pendingRelayStates.remove(stateKey)
-                                                    if (previousState == null) relayStates.remove(stateKey) else relayStates[stateKey] = previousState
-                                                    Toast.makeText(
-                                                        context,
-                                                        "Gagal mengirim: ${it.message}",
-                                                        Toast.LENGTH_LONG
-                                                    ).show()
-                                                }
-                                            relayBusy[stateKey] = false
-                                        }
-                                    }
-                                },
-                                onEdit = {
-                                    editingDevice = selectedDevice
-                                    editorOpen = true
-                                },
-                                onDelete = {
-                                    devicePendingDelete = selectedDevice
-                                }
-                            )
-                        }
-                    } else if (selectedSection == 4) {
                         item(key = "monitoring-fleet-overview") {
                             FleetMonitoringOverview(
                                 devices = devices,
@@ -821,7 +739,7 @@ fun NoviaApp() {
                                 clockNow = automationClockNow
                             )
                         }
-                    } else if (selectedSection == 5) {
+                    } else if (selectedSection == 4) {
                         item(key = "power-monitor") {
                             PowerMonitorPanel(
                                 devices = devices,
@@ -847,7 +765,7 @@ fun NoviaApp() {
                         item(key = "automation-${selectedDevice.id}-$selectedSection") {
                             AutomationPanel(
                                 device = selectedDevice,
-                                section = selectedSection - 1,
+                                section = if (selectedSection == 2) 2 else 1,
                                 communication = communication,
                                 timerDeadlines = timerDeadlines,
                                 timerTargets = timerTargets,
@@ -1922,6 +1840,8 @@ private fun PremiumRelayDashboard(
     relayStates: Map<String, Boolean>,
     relayBusy: Map<String, Boolean>,
     online: Boolean?,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
     onRelayToggle: (Int, Boolean) -> Unit
 ) {
     val activeCount = (0 until device.relayCount).count { relayStates["${device.id}:$it"] == true }
@@ -1982,6 +1902,12 @@ private fun PremiumRelayDashboard(
                             Box(Modifier.size(7.dp).clip(CircleShape).background(statusTint))
                             Text(statusLabel, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = statusTint)
                         }
+                    }
+                    IconButton(onClick = onEdit, modifier = Modifier.size(38.dp)) {
+                        Icon(Icons.Default.Edit, contentDescription = "Ubah konfigurasi perangkat")
+                    }
+                    IconButton(onClick = onDelete, modifier = Modifier.size(38.dp)) {
+                        Icon(Icons.Default.DeleteOutline, contentDescription = "Hapus perangkat", tint = MaterialTheme.colorScheme.error)
                     }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
