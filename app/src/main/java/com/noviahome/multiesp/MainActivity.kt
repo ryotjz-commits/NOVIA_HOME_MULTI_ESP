@@ -56,7 +56,6 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Schedule
@@ -164,57 +163,6 @@ private val PremiumLightColors = lightColorScheme(
     onErrorContainer = Color(0xFF991B1B)
 )
 
-
-private data class AccentPalette(
-    val label: String,
-    val swatch: Color,
-    val darkPrimary: Color,
-    val darkOnPrimary: Color,
-    val darkContainer: Color,
-    val darkOnContainer: Color,
-    val lightPrimary: Color,
-    val lightContainer: Color,
-    val lightOnContainer: Color
-)
-
-private val AccentPalettes = linkedMapOf(
-    "LIME" to AccentPalette("Lime", Color(0xFFD7F900), Color(0xFFD7F900), Color(0xFF202900), Color(0xFF475500), Color(0xFFF0FF9C), Color(0xFF657A00), Color(0xFFEEF8B9), Color(0xFF293400)),
-    "CYAN" to AccentPalette("Cyan", Color(0xFF00D9EE), Color(0xFF00D9EE), Color(0xFF00363C), Color(0xFF00515A), Color(0xFFB8F6FC), Color(0xFF006875), Color(0xFFB8F3F8), Color(0xFF00363C)),
-    "PINK" to AccentPalette("Pink", Color(0xFFFF329B), Color(0xFFFF329B), Color(0xFF4A0028), Color(0xFF71003E), Color(0xFFFFD9E9), Color(0xFFB00062), Color(0xFFFFD9E9), Color(0xFF3D0021)),
-    "ORANGE" to AccentPalette("Oranye", Color(0xFFFF8500), Color(0xFFFF9500), Color(0xFF452000), Color(0xFF693500), Color(0xFFFFDCC0), Color(0xFF9C4D00), Color(0xFFFFDEC5), Color(0xFF351700)),
-    "PURPLE" to AccentPalette("Ungu", Color(0xFF963BFF), Color(0xFFB77AFF), Color(0xFF31005B), Color(0xFF54218A), Color(0xFFEEDBFF), Color(0xFF7132B7), Color(0xFFEEDBFF), Color(0xFF28004A))
-)
-
-private fun themedColors(darkMode: Boolean, accentKey: String): ColorScheme {
-    val base = if (darkMode) PremiumDarkColors else PremiumLightColors
-    val accent = AccentPalettes[accentKey] ?: AccentPalettes.getValue("LIME")
-    return if (darkMode) {
-        base.copy(
-            primary = accent.darkPrimary,
-            onPrimary = accent.darkOnPrimary,
-            primaryContainer = accent.darkContainer,
-            onPrimaryContainer = accent.darkOnContainer,
-            secondary = accent.darkPrimary,
-            onSecondary = accent.darkOnPrimary,
-            secondaryContainer = accent.darkContainer,
-            onSecondaryContainer = accent.darkOnContainer,
-            tertiary = accent.darkPrimary
-        )
-    } else {
-        base.copy(
-            primary = accent.lightPrimary,
-            onPrimary = Color.White,
-            primaryContainer = accent.lightContainer,
-            onPrimaryContainer = accent.lightOnContainer,
-            secondary = accent.lightPrimary,
-            onSecondary = Color.White,
-            secondaryContainer = accent.lightContainer,
-            onSecondaryContainer = accent.lightOnContainer,
-            tertiary = accent.lightPrimary
-        )
-    }
-}
-
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -254,8 +202,10 @@ fun NoviaApp() {
     var themeMode by remember {
         mutableStateOf(appearancePrefs.getString("theme_mode", "SYSTEM") ?: "SYSTEM")
     }
-    var accentTheme by remember {
-        mutableStateOf(appearancePrefs.getString("accent_theme", "LIME") ?: "LIME")
+    var themeConfig by remember { mutableStateOf(loadNoviaTheme(appearancePrefs)) }
+    val updateThemeConfig: (NoviaThemeConfig) -> Unit = { updated ->
+        themeConfig = updated
+        saveNoviaTheme(appearancePrefs, updated)
     }
     val systemDark = isSystemInDarkTheme()
     val darkMode = when (themeMode) {
@@ -388,7 +338,7 @@ fun NoviaApp() {
         }
     }
 
-    val colors = themedColors(darkMode, accentTheme)
+    val colors = noviaColorScheme(themeConfig, darkMode)
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
 
 
@@ -413,7 +363,18 @@ fun NoviaApp() {
         }
     }
 
-    MaterialTheme(colorScheme = colors) {
+    MaterialTheme(
+        colorScheme = colors,
+        typography = noviaTypography(Typography(), themeConfig),
+        shapes = Shapes(
+            extraSmall = RoundedCornerShape((themeConfig.cardRadius / 3).coerceAtLeast(4).dp),
+            small = RoundedCornerShape((themeConfig.cardRadius / 2).coerceAtLeast(6).dp),
+            medium = RoundedCornerShape(themeConfig.cardRadius.dp),
+            large = RoundedCornerShape((themeConfig.cardRadius + 4).dp),
+            extraLarge = RoundedCornerShape((themeConfig.cardRadius + 8).dp)
+        )
+    ) {
+        CompositionLocalProvider(LocalNoviaThemeConfig provides themeConfig) {
         ModalNavigationDrawer(
             drawerState = drawerState,
             gesturesEnabled = true,
@@ -432,7 +393,7 @@ fun NoviaApp() {
                                     .fillMaxWidth()
                                     .padding(horizontal = 14.dp, vertical = 10.dp)
                                     .clip(RoundedCornerShape(22.dp))
-                                    .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primaryContainer)))
+                                    .background(Brush.linearGradient(listOf(Color(0xFF0C7770), Color(0xFF123C46))))
                                     .padding(18.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
@@ -706,9 +667,9 @@ fun NoviaApp() {
                     state = dashboardListState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 20.dp),
-                    contentPadding = PaddingValues(top = 18.dp, bottom = 32.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp)
+                        .padding(horizontal = themeConfig.spacing.dp),
+                    contentPadding = PaddingValues(top = themeConfig.spacing.dp, bottom = (themeConfig.spacing * 2).dp),
+                    verticalArrangement = Arrangement.spacedBy(themeConfig.spacing.dp)
                 ) {
 
                     if (selectedDevice == null) {
@@ -944,95 +905,39 @@ fun NoviaApp() {
                 title = { Text("Pengaturan Novia Home", fontWeight = FontWeight.Bold) },
                 text = {
                     Column(
-                        modifier = Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                        Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Text("Atur tampilan dan pengalaman penggunaan aplikasi.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        Text("Atur tema, warna, teks, dan bentuk komponen NOVIA HOME.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                         Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth().padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
+                            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Icon(Icons.Default.DarkMode, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                     Column {
-                                        Text("Tema aplikasi", fontWeight = FontWeight.SemiBold)
-                                        Text("Pilih otomatis atau atur secara manual.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("Mode tampilan", fontWeight = FontWeight.SemiBold)
+                                        Text("Pilih otomatis, terang, atau gelap.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
-                                listOf(
-                                    "SYSTEM" to "Ikuti sistem Android",
-                                    "LIGHT" to "Mode terang",
-                                    "DARK" to "Mode gelap"
-                                ).forEach { (value, label) ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                                            .clickable {
-                                                themeMode = value
-                                                appearancePrefs.edit().putString("theme_mode", value).apply()
-                                            }
-                                            .padding(vertical = 3.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        RadioButton(
-                                            selected = themeMode == value,
-                                            onClick = {
-                                                themeMode = value
-                                                appearancePrefs.edit().putString("theme_mode", value).apply()
-                                            }
-                                        )
+                                listOf("SYSTEM" to "Ikuti sistem Android", "LIGHT" to "Mode terang", "DARK" to "Mode gelap").forEach { (value, label) ->
+                                    Row(Modifier.fillMaxWidth().clickable {
+                                        themeMode = value
+                                        appearancePrefs.edit().putString("theme_mode", value).apply()
+                                    }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        RadioButton(selected = themeMode == value, onClick = {
+                                            themeMode = value
+                                            appearancePrefs.edit().putString("theme_mode", value).apply()
+                                        })
                                         Text(label, style = MaterialTheme.typography.bodyMedium)
                                     }
                                 }
-                                Text(
-                                    "Aktif: " + when (themeMode) {
-                                        "DARK" -> "Mode gelap"
-                                        "LIGHT" -> "Mode terang"
-                                        else -> if (systemDark) "Gelap (mengikuti sistem)" else "Terang (mengikuti sistem)"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
                             }
                         }
-                        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth().padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Icon(Icons.Default.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                    Column {
-                                        Text("Warna tema", fontWeight = FontWeight.SemiBold)
-                                        Text("Pilih salah satu dari lima warna aksen.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    AccentPalettes.forEach { (key, palette) ->
-                                        Column(
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(5.dp),
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Surface(
-                                                modifier = Modifier.size(38.dp).clickable {
-                                                    accentTheme = key
-                                                    appearancePrefs.edit().putString("accent_theme", key).apply()
-                                                },
-                                                shape = CircleShape,
-                                                color = palette.swatch,
-                                                border = if (accentTheme == key) BorderStroke(3.dp, MaterialTheme.colorScheme.onSurface) else BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                                            ) {
-                                                Box(contentAlignment = Alignment.Center) {
-                                                    if (accentTheme == key) Icon(Icons.Default.CheckCircle, contentDescription = "Terpilih", tint = Color.Black, modifier = Modifier.size(19.dp))
-                                                }
-                                            }
-                                            Text(palette.label, style = MaterialTheme.typography.labelSmall, color = if (accentTheme == key) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = if (accentTheme == key) FontWeight.Bold else FontWeight.Normal)
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        Text("THEME STUDIO", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                        ThemeStudioControls(config = themeConfig, onChange = updateThemeConfig)
+                        TextButton(onClick = {
+                            val defaults = NoviaThemeConfig()
+                            updateThemeConfig(defaults)
+                        }, modifier = Modifier.align(Alignment.End)) { Text("Reset tema") }
                         Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)) {
                             Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Icon(Icons.Default.Memory, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
@@ -1121,6 +1026,7 @@ fun NoviaApp() {
                     }
                 }
             )
+        }
         }
     }
 }
@@ -1940,6 +1846,7 @@ private fun PremiumRelayDashboard(
     onDelete: () -> Unit,
     onRelayToggle: (Int, Boolean) -> Unit
 ) {
+    val themeConfig = LocalNoviaThemeConfig.current
     val activeCount = (0 until device.relayCount).count { relayStates["${device.id}:$it"] == true }
     val knownCount = (0 until device.relayCount).count { relayStates.containsKey("${device.id}:$it") }
     val statusLabel = when (online) {
@@ -1953,10 +1860,10 @@ private fun PremiumRelayDashboard(
         null -> MaterialTheme.colorScheme.tertiary
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(themeConfig.spacing.dp)) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(28.dp),
+            shape = RoundedCornerShape(themeConfig.cardRadius.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
@@ -1971,8 +1878,8 @@ private fun PremiumRelayDashboard(
                             )
                         )
                     )
-                     .padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp)
+                     .padding(themeConfig.spacing.dp),
+                verticalArrangement = Arrangement.spacedBy(themeConfig.spacing.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
@@ -2064,7 +1971,7 @@ private fun PremiumRelayDashboard(
         relayIndices.chunked(2).forEach { rowItems ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                horizontalArrangement = Arrangement.spacedBy(themeConfig.spacing.dp)
             ) {
                 rowItems.forEach { index ->
                     val key = "${device.id}:$index"
@@ -2075,7 +1982,7 @@ private fun PremiumRelayDashboard(
                     val accent = if (isOn) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
                     Surface(
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(22.dp),
+                        shape = RoundedCornerShape(themeConfig.cardRadius.dp),
                         color = if (isOn) MaterialTheme.colorScheme.secondary.copy(alpha = 0.09f) else MaterialTheme.colorScheme.surface,
                         border = BorderStroke(1.dp, if (isOn) MaterialTheme.colorScheme.secondary.copy(alpha = 0.42f) else MaterialTheme.colorScheme.outlineVariant)
                     ) {
