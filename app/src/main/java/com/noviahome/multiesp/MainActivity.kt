@@ -228,7 +228,7 @@ fun NoviaApp() {
     var powerRefresh by remember { mutableIntStateOf(0) }
     val deviceConnectivity = remember { mutableStateMapOf<Long, Boolean>() }
     val deviceLastPoll = remember { mutableStateMapOf<Long, Long>() }
-    // Shared automation state keeps the Kontrol and Monitoring tabs in sync.
+    // Shared automation state keeps Home, Timer, Jadwal, and Monitoring in sync.
     val timerDeadlines = remember { mutableStateMapOf<String, Long>() }
     val timerTargets = remember { mutableStateMapOf<String, Boolean>() }
     val scheduleOnTimes = remember { mutableStateMapOf<String, String>() }
@@ -385,12 +385,7 @@ fun NoviaApp() {
                                     modifier = Modifier.size(42.dp).clip(RoundedCornerShape(14.dp))
                                         .background(Color.White.copy(alpha = 0.16f)),
                                     contentAlignment = Alignment.Center
-                                ) { Icon(
-    Icons.Default.Memory,
-    contentDescription = "NOVIA HOME Controller",
-    tint = Color.White,
-    modifier = Modifier.size(30.dp)
-) }
+                                ) { Icon(Icons.Default.Hub, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp)) }
                                 Text("NOVIA HOME", color = Color.White, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp))
                                 Text("SMART HOME CONTROLLER", color = Color.White.copy(alpha = 0.78f), style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp))
                             }
@@ -502,7 +497,7 @@ fun NoviaApp() {
                         title = {
                             if (localModeOpen) {
                                 Column {
-                                    Text("Mode Offline / Lokal", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                                    Text("Mode Offline / Lokal", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
                                     Text("Dashboard ESP32 • $localIp", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             } else Row(
@@ -524,24 +519,24 @@ fun NoviaApp() {
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-    Icons.Default.Memory,
-    contentDescription = "NOVIA HOME",
-    tint = Color.White,
-    modifier = Modifier.size(22.dp)
-)
+                                        Icons.Default.Hub,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(19.dp)
+                                    )
                                 }
                                 Column {
                                     Text(
                                         "NOVIA HOME",
-                                        style = MaterialTheme.typography.titleMedium.copy(
+                                        style = MaterialTheme.typography.titleSmall.copy(
                                             fontWeight = FontWeight.Bold,
-                                            letterSpacing = 0.6.sp
+                                            letterSpacing = 0.8.sp
                                         )
                                     )
                                     Text(
                                         "SMART HOME CONTROLLER",
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            letterSpacing = 0.8.sp
+                                            letterSpacing = 1.sp
                                         ),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -587,11 +582,10 @@ fun NoviaApp() {
                     ) {
                         val destinations = listOf(
                             Triple("Home", Icons.Default.PowerSettingsNew, 0),
-                            Triple("Kontrol", Icons.Default.Tune, 1),
-                            Triple("Timer", Icons.Default.Timer, 2),
-                            Triple("Jadwal", Icons.Default.CalendarMonth, 3),
-                            Triple("Monitor", Icons.Default.ShowChart, 4),
-                            Triple("Energi", Icons.Default.Bolt, 5)
+                            Triple("Timer", Icons.Default.Timer, 1),
+                            Triple("Jadwal", Icons.Default.CalendarMonth, 2),
+                            Triple("Monitor", Icons.Default.ShowChart, 3),
+                            Triple("Energi", Icons.Default.Bolt, 4)
                         )
                         destinations.forEach { (label, icon, section) ->
                             NavigationBarItem(
@@ -601,10 +595,10 @@ fun NoviaApp() {
                                     Icon(
                                         icon,
                                         contentDescription = label,
-                                        modifier = Modifier.size(21.dp)
+                                        modifier = Modifier.size(19.dp)
                                     )
                                 },
-                                label = { Text(label, maxLines = 1, style = MaterialTheme.typography.labelSmall) },
+                                label = { Text(label, maxLines = 1, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp)) },
                                 alwaysShowLabel = true,
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = MaterialTheme.colorScheme.primary,
@@ -639,7 +633,7 @@ fun NoviaApp() {
                                 selected = index == selectedDeviceIndex,
                                 onClick = {
                                     selectedDeviceId = device.id
-                                    scope.launch { dashboardListState.animateScrollToItem(2) }
+                                    scope.launch { dashboardListState.animateScrollToItem(0) }
                                 },
                                 text = {
                                     Text(
@@ -657,35 +651,11 @@ fun NoviaApp() {
                     state = dashboardListState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 16.dp),
-                    contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                        .padding(horizontal = 12.dp),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
-                    if (selectedSection == 1) {
-                        // System overview belongs to the Kontrol tab; monitoring has its own tab.
-                        item(key = "system-summary") {
-                            Spacer(Modifier.height(4.dp))
-                            DashboardSummaryHeader(
-                                modifier = Modifier.fillMaxWidth(0.94f).padding(bottom = 4.dp),
-                                totalDevices = devices.size,
-                                onlineDevices = onlineDevices,
-                                activeRelays = activeRelays,
-                                totalRelays = totalRelays
-                            )
-                        }
-                        item(key = "device-heading") {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("Perangkat Terdaftar", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-                                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)) {
-                                    Text("${devices.size} Unit", modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onPrimaryContainer)
-                                }
-                            }
-                        }
-                    }
+
 
                     if (selectedDevice == null) {
                         item(key = "empty-device-state") {
@@ -704,6 +674,12 @@ fun NoviaApp() {
                                 device = selectedDevice,
                                 relayStates = relayStates,
                                 relayBusy = relayBusy,
+                                timerDeadlines = timerDeadlines,
+                                timerTargets = timerTargets,
+                                scheduleOnTimes = scheduleOnTimes,
+                                scheduleOffTimes = scheduleOffTimes,
+                                scheduleEnabled = scheduleEnabled,
+                                clockNow = automationClockNow,
                                 online = deviceConnectivity[selectedDevice.id],
                                 onRelayToggle = { relayIndex, newValue ->
                                     val device = selectedDevice
@@ -729,70 +705,7 @@ fun NoviaApp() {
                                 }
                             )
                         }
-                    } else if (selectedSection == 1) {
-                        item(key = "selected-device-card-${selectedDevice.id}") {
-                            DeviceCard(
-                                device = selectedDevice,
-                                relayStates = relayStates.filterKeys { it.startsWith("${selectedDevice.id}:") },
-                                relayBusy = relayBusy.filterKeys { it.startsWith("${selectedDevice.id}:") },
-                                timerDeadlines = timerDeadlines,
-                                timerTargets = timerTargets,
-                                scheduleOnTimes = scheduleOnTimes,
-                                scheduleOffTimes = scheduleOffTimes,
-                                scheduleEnabled = scheduleEnabled,
-                                clockNow = automationClockNow,
-                                online = deviceConnectivity[selectedDevice.id],
-                                onRelayToggle = { relayIndex, newValue ->
-                                    val device = selectedDevice
-                                    val stateKey = "${device.id}:$relayIndex"
-                                    if (relayBusy[stateKey] != true) {
-                                        scope.launch {
-                                            relayBusy[stateKey] = true
-                                            val previousState = relayStates[stateKey]
-                                            pendingRelayStates[stateKey] = newValue to (SystemClock.elapsedRealtime() + 8_000L)
-                                            relayStates[stateKey] = newValue
-                                            communication.setRelay(device, relayIndex, newValue)
-                                                .onSuccess {
-                                                    val relayName = device.relayNames.split(',').getOrNull(relayIndex)?.trim().orEmpty().ifBlank { "Relay ${relayIndex + 1}" }
-                                                    eventDao.insert(
-                                                        RelayEventEntity(
-                                                            deviceId = device.id,
-                                                            deviceName = device.name,
-                                                            relayIndex = relayIndex,
-                                                            relayName = relayName,
-                                                            eventType = "COMMAND",
-                                                            detail = if (newValue) "ON diminta" else "OFF diminta"
-                                                        )
-                                                    )
-                                                    Toast.makeText(
-                                                        context,
-                                                        "${device.name}: perintah terkirim; menunggu status aktual",
-                                                        Toast.LENGTH_SHORT
-                                                    ).show()
-                                                }
-                                                .onFailure {
-                                                    pendingRelayStates.remove(stateKey)
-                                                    if (previousState == null) relayStates.remove(stateKey) else relayStates[stateKey] = previousState
-                                                    Toast.makeText(
-                                                        context,
-                                                        "Gagal mengirim: ${it.message}",
-                                                        Toast.LENGTH_LONG
-                                                    ).show()
-                                                }
-                                            relayBusy[stateKey] = false
-                                        }
-                                    }
-                                },
-                                onEdit = {
-                                    editingDevice = selectedDevice
-                                    editorOpen = true
-                                },
-                                onDelete = {
-                                    devicePendingDelete = selectedDevice
-                                }
-                            )
-                        }
-                    } else if (selectedSection == 4) {
+                    } else if (selectedSection == 3) {
                         item(key = "monitoring-fleet-overview") {
                             FleetMonitoringOverview(
                                 devices = devices,
@@ -817,7 +730,7 @@ fun NoviaApp() {
                                 clockNow = automationClockNow
                             )
                         }
-                    } else if (selectedSection == 5) {
+                    } else if (selectedSection == 4) {
                         item(key = "power-monitor") {
                             PowerMonitorPanel(
                                 devices = devices,
@@ -843,7 +756,7 @@ fun NoviaApp() {
                         item(key = "automation-${selectedDevice.id}-$selectedSection") {
                             AutomationPanel(
                                 device = selectedDevice,
-                                section = selectedSection - 1,
+                                section = selectedSection,
                                 communication = communication,
                                 timerDeadlines = timerDeadlines,
                                 timerTargets = timerTargets,
@@ -1199,7 +1112,7 @@ private fun FleetMonitoringOverview(
                         Text("PUSAT MONITORING", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                         Text("Ringkasan seluruh ESP", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
-                    Icon(Icons.Default.Hub, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(25.dp))
+                    Icon(Icons.Default.Hub, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MonitoringMetric(Modifier.weight(1f), Icons.Default.Cloud, "Online", onlineCount.toString(), MaterialTheme.colorScheme.secondary)
@@ -1709,18 +1622,25 @@ private fun AutomationRelayStatus(
     val enabled = scheduleEnabled[key] ?: false
     val onTime = scheduleOnTimes[key] ?: "08:00"
     val offTime = scheduleOffTimes[key] ?: "17:00"
-    val nextSchedule = nextScheduleCountdown(onTime, offTime, enabled, clockNow)
-    val name = device.relayNames.split(',').getOrNull(index)?.trim().orEmpty().ifBlank { "Relay ${index + 1}" }
-    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
+    Surface(shape = RoundedCornerShape(9.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Timer: ${if (timerActive) "AKTIF → ${if (timerTargets[key] == true) "ON" else "OFF"}" else "NONAKTIF"}", style = MaterialTheme.typography.labelSmall, color = if (timerActive) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(if (timerActive) formatCountdown(timerRemaining) else "—:—:—", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                Text("Timer", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    if (timerActive) "${if (timerTargets[key] == true) "ON" else "OFF"} · ${formatCountdown(timerRemaining)}" else "Nonaktif",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.SemiBold),
+                    color = if (timerActive) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Jadwal: ${if (enabled) "$onTime ON · $offTime OFF" else "NONAKTIF"}", style = MaterialTheme.typography.labelSmall, color = if (enabled) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(if (enabled) "${formatCountdown(nextSchedule.first)} → ${nextSchedule.second}" else "—:—:—", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                Text("Jadwal", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    if (enabled) "$onTime ON · $offTime OFF" else "Nonaktif",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.SemiBold),
+                    color = if (enabled) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
             }
         }
     }
@@ -1925,6 +1845,12 @@ private fun PremiumRelayDashboard(
     device: EspDeviceEntity,
     relayStates: Map<String, Boolean>,
     relayBusy: Map<String, Boolean>,
+    timerDeadlines: Map<String, Long>,
+    timerTargets: Map<String, Boolean>,
+    scheduleOnTimes: Map<String, String>,
+    scheduleOffTimes: Map<String, String>,
+    scheduleEnabled: Map<String, Boolean>,
+    clockNow: Long,
     online: Boolean?,
     onRelayToggle: (Int, Boolean) -> Unit
 ) {
@@ -1941,7 +1867,7 @@ private fun PremiumRelayDashboard(
         null -> MaterialTheme.colorScheme.tertiary
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(26.dp),
@@ -1959,8 +1885,8 @@ private fun PremiumRelayDashboard(
                             )
                         )
                     )
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
@@ -1972,14 +1898,14 @@ private fun PremiumRelayDashboard(
                     ) {
                         Icon(Icons.Default.Memory, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(25.dp))
                     }
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(9.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Kontrol Rumah", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+                        Text("Kontrol Rumah", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 17.sp))
                         Text(device.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Surface(shape = RoundedCornerShape(50), color = statusTint.copy(alpha = 0.13f)) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
@@ -1997,8 +1923,8 @@ private fun PremiumRelayDashboard(
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("Relay menyala", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text("$activeCount", style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.primary)
-                            Text("/ ${device.relayCount} relay", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
+                            Text("$activeCount", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.primary)
+                            Text("/ ${device.relayCount} relay", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
                         }
                     }
                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -2015,8 +1941,8 @@ private fun PremiumRelayDashboard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Saklar perangkat", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-                Text("Ketuk saklar untuk mengubah daya", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Saklar perangkat", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                Text("Ketuk saklar untuk mengubah daya", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)) {
                 Text("${device.relayCount} CH", modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -2048,16 +1974,16 @@ private fun PremiumRelayDashboard(
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                                 Box(
-                                    modifier = Modifier.size(40.dp).clip(RoundedCornerShape(13.dp))
+                                    modifier = Modifier.size(32.dp).clip(RoundedCornerShape(11.dp))
                                         .background(accent.copy(alpha = 0.13f)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.Default.PowerSettingsNew, contentDescription = null, tint = accent, modifier = Modifier.size(21.dp))
+                                    Icon(Icons.Default.PowerSettingsNew, contentDescription = null, tint = accent, modifier = Modifier.size(17.dp))
                                 }
                                 Text("CH ${index + 1}", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     when {
                                         busy -> "Mengirim perintah…"
@@ -2065,30 +1991,24 @@ private fun PremiumRelayDashboard(
                                         isOn -> "Sedang menyala"
                                         else -> "Sedang mati"
                                     },
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                     color = if (isOn) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1
                                 )
                             }
-                            Row(
-    modifier = Modifier.fillMaxWidth(),
-    verticalAlignment = Alignment.CenterVertically
-) {
-    Text(
-        if (known && isOn) "ON" else "OFF",
-        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-        color = accent
-    )
-
-    Spacer(Modifier.weight(1f))
-
-    Switch(
-        modifier = Modifier.padding(start = 16.dp),
-        checked = known && isOn,
-        onCheckedChange = { onRelayToggle(index, it) },
-        enabled = !busy
-    )
-}
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(if (known && isOn) "ON" else "OFF", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = accent)
+                                Switch(
+                                    checked = known && isOn,
+                                    onCheckedChange = { onRelayToggle(index, it) },
+                                    enabled = !busy,
+                                    modifier = Modifier.height(34.dp)
+                                )
+                            }
+                            AutomationRelayStatus(
+                                device, index, timerDeadlines, timerTargets,
+                                scheduleOnTimes, scheduleOffTimes, scheduleEnabled, clockNow
+                            )
                         }
                     }
                 }
@@ -2156,7 +2076,7 @@ fun DeviceCard(
         shadowElevation = 3.dp
     ) {
         Column(
-            modifier = Modifier.padding(16.dp)
+            modifier = Modifier.padding(12.dp)
         ) {
             // Card Header
             Row(
