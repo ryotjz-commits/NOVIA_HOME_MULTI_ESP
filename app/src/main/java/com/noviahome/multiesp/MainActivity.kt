@@ -524,24 +524,24 @@ fun NoviaApp() {
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        Icons.Default.Hub,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(22.dp)
-                                    )
+    Icons.Default.Memory,
+    contentDescription = "NOVIA HOME",
+    tint = Color.White,
+    modifier = Modifier.size(22.dp)
+)
                                 }
                                 Column {
                                     Text(
                                         "NOVIA HOME",
                                         style = MaterialTheme.typography.titleMedium.copy(
                                             fontWeight = FontWeight.Bold,
-                                            letterSpacing = 0.8.sp
+                                            letterSpacing = 0.6.sp
                                         )
                                     )
                                     Text(
                                         "SMART HOME CONTROLLER",
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            letterSpacing = 1.sp
+                                            letterSpacing = 0.8.sp
                                         ),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
