@@ -15,7 +15,7 @@ data class EspDeviceEntity(
     val name: String,
     val location: String,
 
-    // BLYNK atau MQTT
+    // Protocol identifier; legacy MQTT values are retained for database compatibility.
     val protocol: String,
 
     val relayCount: Int,
@@ -25,7 +25,7 @@ data class EspDeviceEntity(
     val blynkTokenEncrypted: String = "",
     val blynkVirtualPins: String = "",
 
-    // MQTT configuration
+    // Legacy MQTT configuration columns; retained unchanged for database compatibility.
     val mqttHost: String = "",
     val mqttPort: Int = 1883,
     val mqttUsername: String = "",

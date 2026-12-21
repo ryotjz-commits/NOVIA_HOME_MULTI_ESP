@@ -228,7 +228,7 @@ fun NoviaApp() {
     var powerRefresh by remember { mutableIntStateOf(0) }
     val deviceConnectivity = remember { mutableStateMapOf<Long, Boolean>() }
     val deviceLastPoll = remember { mutableStateMapOf<Long, Long>() }
-    // Shared automation state keeps Home, Timer, Jadwal, and Monitoring in sync.
+    // Shared automation state keeps the Kontrol and Monitoring tabs in sync.
     val timerDeadlines = remember { mutableStateMapOf<String, Long>() }
     val timerTargets = remember { mutableStateMapOf<String, Boolean>() }
     val scheduleOnTimes = remember { mutableStateMapOf<String, String>() }
@@ -497,7 +497,7 @@ fun NoviaApp() {
                         title = {
                             if (localModeOpen) {
                                 Column {
-                                    Text("Mode Offline / Lokal", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                                    Text("Mode Offline / Lokal", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                                     Text("Dashboard ESP32 • $localIp", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             } else Row(
@@ -522,13 +522,13 @@ fun NoviaApp() {
                                         Icons.Default.Hub,
                                         contentDescription = null,
                                         tint = Color.White,
-                                        modifier = Modifier.size(19.dp)
+                                        modifier = Modifier.size(22.dp)
                                     )
                                 }
                                 Column {
                                     Text(
                                         "NOVIA HOME",
-                                        style = MaterialTheme.typography.titleSmall.copy(
+                                        style = MaterialTheme.typography.titleMedium.copy(
                                             fontWeight = FontWeight.Bold,
                                             letterSpacing = 0.8.sp
                                         )
@@ -582,10 +582,11 @@ fun NoviaApp() {
                     ) {
                         val destinations = listOf(
                             Triple("Home", Icons.Default.PowerSettingsNew, 0),
-                            Triple("Timer", Icons.Default.Timer, 1),
-                            Triple("Jadwal", Icons.Default.CalendarMonth, 2),
-                            Triple("Monitor", Icons.Default.ShowChart, 3),
-                            Triple("Energi", Icons.Default.Bolt, 4)
+                            Triple("Kontrol", Icons.Default.Tune, 1),
+                            Triple("Timer", Icons.Default.Timer, 2),
+                            Triple("Jadwal", Icons.Default.CalendarMonth, 3),
+                            Triple("Monitor", Icons.Default.ShowChart, 4),
+                            Triple("Energi", Icons.Default.Bolt, 5)
                         )
                         destinations.forEach { (label, icon, section) ->
                             NavigationBarItem(
@@ -595,10 +596,10 @@ fun NoviaApp() {
                                     Icon(
                                         icon,
                                         contentDescription = label,
-                                        modifier = Modifier.size(19.dp)
+                                        modifier = Modifier.size(21.dp)
                                     )
                                 },
-                                label = { Text(label, maxLines = 1, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp)) },
+                                label = { Text(label, maxLines = 1, style = MaterialTheme.typography.labelSmall) },
                                 alwaysShowLabel = true,
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = MaterialTheme.colorScheme.primary,
@@ -633,7 +634,7 @@ fun NoviaApp() {
                                 selected = index == selectedDeviceIndex,
                                 onClick = {
                                     selectedDeviceId = device.id
-                                    scope.launch { dashboardListState.animateScrollToItem(0) }
+                                    scope.launch { dashboardListState.animateScrollToItem(2) }
                                 },
                                 text = {
                                     Text(
@@ -651,11 +652,35 @@ fun NoviaApp() {
                     state = dashboardListState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 12.dp),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(9.dp)
+                        .padding(horizontal = 16.dp),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-
+                    if (selectedSection == 1) {
+                        // System overview belongs to the Kontrol tab; monitoring has its own tab.
+                        item(key = "system-summary") {
+                            Spacer(Modifier.height(4.dp))
+                            DashboardSummaryHeader(
+                                modifier = Modifier.fillMaxWidth(0.94f).padding(bottom = 4.dp),
+                                totalDevices = devices.size,
+                                onlineDevices = onlineDevices,
+                                activeRelays = activeRelays,
+                                totalRelays = totalRelays
+                            )
+                        }
+                        item(key = "device-heading") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Perangkat Terdaftar", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)) {
+                                    Text("${devices.size} Unit", modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                }
+                            }
+                        }
+                    }
 
                     if (selectedDevice == null) {
                         item(key = "empty-device-state") {
@@ -674,12 +699,6 @@ fun NoviaApp() {
                                 device = selectedDevice,
                                 relayStates = relayStates,
                                 relayBusy = relayBusy,
-                                timerDeadlines = timerDeadlines,
-                                timerTargets = timerTargets,
-                                scheduleOnTimes = scheduleOnTimes,
-                                scheduleOffTimes = scheduleOffTimes,
-                                scheduleEnabled = scheduleEnabled,
-                                clockNow = automationClockNow,
                                 online = deviceConnectivity[selectedDevice.id],
                                 onRelayToggle = { relayIndex, newValue ->
                                     val device = selectedDevice
@@ -705,7 +724,70 @@ fun NoviaApp() {
                                 }
                             )
                         }
-                    } else if (selectedSection == 3) {
+                    } else if (selectedSection == 1) {
+                        item(key = "selected-device-card-${selectedDevice.id}") {
+                            DeviceCard(
+                                device = selectedDevice,
+                                relayStates = relayStates.filterKeys { it.startsWith("${selectedDevice.id}:") },
+                                relayBusy = relayBusy.filterKeys { it.startsWith("${selectedDevice.id}:") },
+                                timerDeadlines = timerDeadlines,
+                                timerTargets = timerTargets,
+                                scheduleOnTimes = scheduleOnTimes,
+                                scheduleOffTimes = scheduleOffTimes,
+                                scheduleEnabled = scheduleEnabled,
+                                clockNow = automationClockNow,
+                                online = deviceConnectivity[selectedDevice.id],
+                                onRelayToggle = { relayIndex, newValue ->
+                                    val device = selectedDevice
+                                    val stateKey = "${device.id}:$relayIndex"
+                                    if (relayBusy[stateKey] != true) {
+                                        scope.launch {
+                                            relayBusy[stateKey] = true
+                                            val previousState = relayStates[stateKey]
+                                            pendingRelayStates[stateKey] = newValue to (SystemClock.elapsedRealtime() + 8_000L)
+                                            relayStates[stateKey] = newValue
+                                            communication.setRelay(device, relayIndex, newValue)
+                                                .onSuccess {
+                                                    val relayName = device.relayNames.split(',').getOrNull(relayIndex)?.trim().orEmpty().ifBlank { "Relay ${relayIndex + 1}" }
+                                                    eventDao.insert(
+                                                        RelayEventEntity(
+                                                            deviceId = device.id,
+                                                            deviceName = device.name,
+                                                            relayIndex = relayIndex,
+                                                            relayName = relayName,
+                                                            eventType = "COMMAND",
+                                                            detail = if (newValue) "ON diminta" else "OFF diminta"
+                                                        )
+                                                    )
+                                                    Toast.makeText(
+                                                        context,
+                                                        "${device.name}: perintah terkirim; menunggu status aktual",
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
+                                                .onFailure {
+                                                    pendingRelayStates.remove(stateKey)
+                                                    if (previousState == null) relayStates.remove(stateKey) else relayStates[stateKey] = previousState
+                                                    Toast.makeText(
+                                                        context,
+                                                        "Gagal mengirim: ${it.message}",
+                                                        Toast.LENGTH_LONG
+                                                    ).show()
+                                                }
+                                            relayBusy[stateKey] = false
+                                        }
+                                    }
+                                },
+                                onEdit = {
+                                    editingDevice = selectedDevice
+                                    editorOpen = true
+                                },
+                                onDelete = {
+                                    devicePendingDelete = selectedDevice
+                                }
+                            )
+                        }
+                    } else if (selectedSection == 4) {
                         item(key = "monitoring-fleet-overview") {
                             FleetMonitoringOverview(
                                 devices = devices,
@@ -730,7 +812,7 @@ fun NoviaApp() {
                                 clockNow = automationClockNow
                             )
                         }
-                    } else if (selectedSection == 4) {
+                    } else if (selectedSection == 5) {
                         item(key = "power-monitor") {
                             PowerMonitorPanel(
                                 devices = devices,
@@ -756,7 +838,7 @@ fun NoviaApp() {
                         item(key = "automation-${selectedDevice.id}-$selectedSection") {
                             AutomationPanel(
                                 device = selectedDevice,
-                                section = selectedSection,
+                                section = selectedSection - 1,
                                 communication = communication,
                                 timerDeadlines = timerDeadlines,
                                 timerTargets = timerTargets,
@@ -1112,7 +1194,7 @@ private fun FleetMonitoringOverview(
                         Text("PUSAT MONITORING", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                         Text("Ringkasan seluruh ESP", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
-                    Icon(Icons.Default.Hub, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Default.Hub, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(25.dp))
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MonitoringMetric(Modifier.weight(1f), Icons.Default.Cloud, "Online", onlineCount.toString(), MaterialTheme.colorScheme.secondary)
@@ -1337,13 +1419,7 @@ private fun DeviceMonitoringPanel(
     scheduleEnabled: Map<String, Boolean>,
     clockNow: Long
 ) {
-    val protocolName = when (device.protocol) {
-        BLYNK -> "Blynk HTTPS API"
-        BLYNK_MQTT -> "Blynk MQTT"
-        BLYNK_MQTT_CONVERTER -> "Blynk MQTT Converter"
-        MQTT_BROKER -> "MQTT Broker"
-        else -> device.protocol
-    }
+    val protocolName = "Blynk Cloud HTTPS API"
     val statusColor = when (online) {
         true -> MaterialTheme.colorScheme.secondary
         false -> MaterialTheme.colorScheme.error
@@ -1394,7 +1470,7 @@ private fun DeviceMonitoringPanel(
             }
             AutomationStatusSummary(device, timerDeadlines, timerTargets, scheduleOnTimes, scheduleOffTimes, scheduleEnabled, clockNow)
             Text(
-                if (device.protocol.startsWith("BLYNK")) "Status Blynk ditentukan dari keberhasilan pembacaan datastream/relay, bukan heartbeat khusus." else "Status koneksi ditentukan dari keberhasilan pembacaan status relay pada broker.",
+                "Status Blynk ditentukan dari keberhasilan pembacaan Virtual Pin melalui HTTPS API.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1442,8 +1518,7 @@ private fun AutomationPanel(
         while (isActive) { clockNow = System.currentTimeMillis(); delay(1000) }
     }
     LaunchedEffect(device.id, section) {
-        if (device.protocol == BLYNK || device.protocol == BLYNK_MQTT_CONVERTER) {
-            while (isActive) {
+        while (isActive) {
                 for (i in 0 until count) {
                     communication.readAutomationPin(device, 20 + i).onSuccess { raw ->
                         val fields = raw.trim().trim('[', ']', '"').split(',').map { it.trim().trim('"') }
@@ -1468,7 +1543,6 @@ private fun AutomationPanel(
                     }
                 }
                 delay(if (section == 1) 10_000L else 30_000L)
-            }
         }
     }
     val index = selected.coerceIn(0, (count - 1).coerceAtLeast(0))
@@ -1476,9 +1550,6 @@ private fun AutomationPanel(
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(if (section == 1) "Timer Otomatis" else "Jadwal Harian", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Text("Perangkat: ${device.name}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-        if (device.protocol != BLYNK && device.protocol != BLYNK_MQTT_CONVERTER) {
-            Text("Fitur ini memerlukan koneksi Blynk HTTPS.", color = MaterialTheme.colorScheme.error)
-        }
         ElevatedCard {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("PILIH CHANNEL", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
@@ -1622,25 +1693,18 @@ private fun AutomationRelayStatus(
     val enabled = scheduleEnabled[key] ?: false
     val onTime = scheduleOnTimes[key] ?: "08:00"
     val offTime = scheduleOffTimes[key] ?: "17:00"
-    Surface(shape = RoundedCornerShape(9.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f)) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    val nextSchedule = nextScheduleCountdown(onTime, offTime, enabled, clockNow)
+    val name = device.relayNames.split(',').getOrNull(index)?.trim().orEmpty().ifBlank { "Relay ${index + 1}" }
+    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Timer", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    if (timerActive) "${if (timerTargets[key] == true) "ON" else "OFF"} · ${formatCountdown(timerRemaining)}" else "Nonaktif",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.SemiBold),
-                    color = if (timerActive) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
-                )
+                Text("Timer: ${if (timerActive) "AKTIF → ${if (timerTargets[key] == true) "ON" else "OFF"}" else "NONAKTIF"}", style = MaterialTheme.typography.labelSmall, color = if (timerActive) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (timerActive) formatCountdown(timerRemaining) else "—:—:—", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Jadwal", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    if (enabled) "$onTime ON · $offTime OFF" else "Nonaktif",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.SemiBold),
-                    color = if (enabled) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
-                )
+                Text("Jadwal: ${if (enabled) "$onTime ON · $offTime OFF" else "NONAKTIF"}", style = MaterialTheme.typography.labelSmall, color = if (enabled) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (enabled) "${formatCountdown(nextSchedule.first)} → ${nextSchedule.second}" else "—:—:—", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -1822,7 +1886,7 @@ private fun EmptyDeviceState(onAddClick: () -> Unit) {
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                "Tambahkan node ESP32 pertama Anda untuk mulai mengontrol relay melalui Blynk HTTPS, Blynk MQTT, atau Broker Mandiri.",
+                "Tambahkan node ESP32 pertama Anda untuk mulai mengontrol relay melalui Blynk Cloud HTTPS API.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -1845,12 +1909,6 @@ private fun PremiumRelayDashboard(
     device: EspDeviceEntity,
     relayStates: Map<String, Boolean>,
     relayBusy: Map<String, Boolean>,
-    timerDeadlines: Map<String, Long>,
-    timerTargets: Map<String, Boolean>,
-    scheduleOnTimes: Map<String, String>,
-    scheduleOffTimes: Map<String, String>,
-    scheduleEnabled: Map<String, Boolean>,
-    clockNow: Long,
     online: Boolean?,
     onRelayToggle: (Int, Boolean) -> Unit
 ) {
@@ -1867,7 +1925,7 @@ private fun PremiumRelayDashboard(
         null -> MaterialTheme.colorScheme.tertiary
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(26.dp),
@@ -1885,8 +1943,8 @@ private fun PremiumRelayDashboard(
                             )
                         )
                     )
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(9.dp)
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
@@ -1898,14 +1956,14 @@ private fun PremiumRelayDashboard(
                     ) {
                         Icon(Icons.Default.Memory, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(25.dp))
                     }
-                    Spacer(Modifier.width(9.dp))
+                    Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Kontrol Rumah", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 17.sp))
+                        Text("Kontrol Rumah", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
                         Text(device.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Surface(shape = RoundedCornerShape(50), color = statusTint.copy(alpha = 0.13f)) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
@@ -1923,8 +1981,8 @@ private fun PremiumRelayDashboard(
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("Relay menyala", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text("$activeCount", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.primary)
-                            Text("/ ${device.relayCount} relay", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
+                            Text("$activeCount", style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.primary)
+                            Text("/ ${device.relayCount} relay", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
                         }
                     }
                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1941,8 +1999,8 @@ private fun PremiumRelayDashboard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Saklar perangkat", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-                Text("Ketuk saklar untuk mengubah daya", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Saklar perangkat", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                Text("Ketuk saklar untuk mengubah daya", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)) {
                 Text("${device.relayCount} CH", modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1974,16 +2032,16 @@ private fun PremiumRelayDashboard(
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                                 Box(
-                                    modifier = Modifier.size(32.dp).clip(RoundedCornerShape(11.dp))
+                                    modifier = Modifier.size(40.dp).clip(RoundedCornerShape(13.dp))
                                         .background(accent.copy(alpha = 0.13f)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.Default.PowerSettingsNew, contentDescription = null, tint = accent, modifier = Modifier.size(17.dp))
+                                    Icon(Icons.Default.PowerSettingsNew, contentDescription = null, tint = accent, modifier = Modifier.size(21.dp))
                                 }
                                 Text("CH ${index + 1}", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     when {
                                         busy -> "Mengirim perintah…"
@@ -1991,24 +2049,30 @@ private fun PremiumRelayDashboard(
                                         isOn -> "Sedang menyala"
                                         else -> "Sedang mati"
                                     },
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = if (isOn) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1
                                 )
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(if (known && isOn) "ON" else "OFF", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = accent)
-                                Switch(
-                                    checked = known && isOn,
-                                    onCheckedChange = { onRelayToggle(index, it) },
-                                    enabled = !busy,
-                                    modifier = Modifier.height(34.dp)
-                                )
-                            }
-                            AutomationRelayStatus(
-                                device, index, timerDeadlines, timerTargets,
-                                scheduleOnTimes, scheduleOffTimes, scheduleEnabled, clockNow
-                            )
+                            Row(
+    modifier = Modifier.fillMaxWidth(),
+    verticalAlignment = Alignment.CenterVertically
+) {
+    Text(
+        if (known && isOn) "ON" else "OFF",
+        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+        color = accent
+    )
+
+    Spacer(Modifier.weight(1f))
+
+    Switch(
+        modifier = Modifier.padding(start = 16.dp),
+        checked = known && isOn,
+        onCheckedChange = { onRelayToggle(index, it) },
+        enabled = !busy
+    )
+}
                         }
                     }
                 }
@@ -2076,7 +2140,7 @@ fun DeviceCard(
         shadowElevation = 3.dp
     ) {
         Column(
-            modifier = Modifier.padding(12.dp)
+            modifier = Modifier.padding(16.dp)
         ) {
             // Card Header
             Row(
@@ -2179,12 +2243,7 @@ fun DeviceCard(
                         color = MaterialTheme.colorScheme.surfaceVariant
                     ) {
                         Text(
-                            when (device.protocol) {
-                                BLYNK -> "BLYNK HTTPS"
-                                MQTT_BROKER, BLYNK_MQTT -> "MIGRASI HTTPS"
-                                BLYNK_MQTT_CONVERTER -> "BLYNK HTTPS"
-                                else -> "HTTPS DIPERLUKAN"
-                            },
+                            "BLYNK HTTPS",
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -2646,17 +2705,10 @@ fun DeviceConfigDialog(
 
     val isValid = name.isNotBlank() &&
         count in 1..32 &&
-        validPort != null &&
-        validPort in 1..65535 &&
         validMonitoringInterval != null && validMonitoringInterval in 5..3600 &&
         deviceId.isNotBlank() &&
-        when (protocol) {
-            BLYNK -> token.isNotBlank() && pins.split(',').count { it.isNotBlank() } >= count
-            BLYNK_MQTT -> token.isNotBlank() && host.isNotBlank() && pins.split(',').count { it.isNotBlank() } >= count
-            BLYNK_MQTT_CONVERTER -> token.isNotBlank() && host.isNotBlank() && pins.split(',').map { it.trim() }.count { it.matches(Regex("(?i)^v\\d+$")) } >= count
-            MQTT_BROKER -> host.isNotBlank() && topics.split(',').count { it.contains('|') && it.substringBefore('|').isNotBlank() && it.substringAfter('|').isNotBlank() } >= count
-            else -> false
-        }
+        token.isNotBlank() &&
+        pins.split(',').map { it.trim() }.count { it.matches(Regex("(?i)^v\\d+$")) } >= count
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -2737,174 +2789,48 @@ fun DeviceConfigDialog(
                 }
 
                 ConfigSection("PROTOKOL KONEKSI")
-                if (old != null && old.protocol != BLYNK && old.protocol != BLYNK_MQTT_CONVERTER) {
+                if (old != null && old.protocol != BLYNK) {
                     InfoNoteCard(
-                        "Perangkat ini tersimpan dengan konfigurasi MQTT lama. Pilihan MQTT sudah dinonaktifkan. " +
-                            "Masukkan Auth Token Blynk dan pastikan Virtual Pin relay benar (misalnya V0,V1,V2,V3), " +
-                            "kemudian simpan untuk migrasi ke HTTPS API."
+                        "Data konfigurasi MQTT lama tetap disimpan untuk kompatibilitas, tetapi APK sekarang hanya " +
+                            "menggunakan Blynk Cloud HTTPS API. Periksa Auth Token dan Virtual Pin setiap relay, " +
+                            "lalu simpan untuk memperbarui protokol perangkat."
                     )
                 }
 
                 ProtocolChoice(
                     protocol = protocol,
-                    onChange = {
-                        protocol = it
-                        if (it == BLYNK_MQTT || it == BLYNK_MQTT_CONVERTER) {
-                            if (host.isBlank()) host = "sgp1.blynk.cloud"
-                            if (port == "1883") port = "8883"
-                            if (username.isBlank()) username = "device"
-                            if (it == BLYNK_MQTT && (pins.isBlank() || pins == "V0,V1,V2,V3")) {
-                                pins = (0 until (relayCount.toIntOrNull() ?: 4)).joinToString(",") { "Relay${it + 1}" }
-                            }
-                            if (it == BLYNK_MQTT_CONVERTER && pins.isBlank()) {
-                                pins = (0 until (relayCount.toIntOrNull() ?: 4)).joinToString(",") { "V$it" }
-                            }
-                            tls = true
-                        }
-                    }
+                    onChange = { protocol = BLYNK }
                 )
 
-                when (protocol) {
-                    BLYNK -> {
-                        ConfigSection("BLYNK CLOUD HTTPS API")
+                ConfigSection("BLYNK CLOUD HTTPS API")
 
-                        ConfigField(
-                            value = token,
-                            onChange = { token = it },
-                            label = "Blynk Auth Token",
-                            secret = true
-                        )
+                ConfigField(
+                    value = token,
+                    onChange = { token = it },
+                    label = "Blynk Auth Token",
+                    secret = true
+                )
 
-                        ConfigField(
-                            value = pins,
-                            onChange = { pins = it },
-                            label = "Virtual Pin (contoh V0,V1,V2,V3)"
-                        )
+                ConfigField(
+                    value = pins,
+                    onChange = { pins = it },
+                    label = "Virtual Pin (contoh V0,V1,V2,V3)"
+                )
 
-                        InfoNoteCard(
-                            "APK memakai Device HTTPS API resmi Blynk untuk membaca dan memperbarui datastream."
-                        )
-                    }
-
-                    BLYNK_MQTT, BLYNK_MQTT_CONVERTER -> {
-                        ConfigSection(if (protocol == BLYNK_MQTT) "BLYNK MQTT DEVICE API" else "BLYNK MQTT DATA CONVERTER")
-
-                        ConfigField(
-                            value = host,
-                            onChange = { host = it },
-                            label = "Blynk MQTT Regional Server (contoh sgp1.blynk.cloud)"
-                        )
-
-                        ConfigField(
-                            value = port,
-                            onChange = { port = it },
-                            label = "Port",
-                            number = true
-                        )
-
-                        InfoNoteCard("Username resmi Blynk: device (otomatis).")
-
-                        ConfigField(
-                            value = token,
-                            onChange = { token = it },
-                            label = "Blynk Auth Token / Password",
-                            secret = true
-                        )
-
-                        ConfigField(
-                            value = clientId,
-                            onChange = { clientId = it },
-                            label = "Client ID"
-                        )
-
-                        if (protocol == BLYNK_MQTT) {
-                            ConfigField(
-                                value = pins,
-                                onChange = { pins = it },
-                                label = "Nama Datastream Blynk (contoh Relay1,Relay2)"
-                            )
-                            InfoNoteCard(
-                                "Mode standar memakai ds/NamaDatastream dan downlink/ds/NamaDatastream. Hindari dua sesi MQTT bersamaan memakai Auth Token perangkat yang sama."
-                            )
-                        } else {
-                            ConfigField(
-                                value = pins,
-                                onChange = { pins = it },
-                                label = "Virtual Pin Blynk untuk kontrol APK (V0,V1,V2,V3)"
-                            )
-                            ConfigField(
-                                value = topics,
-                                onChange = { topics = it },
-                                label = "Catatan mapping Converter (opsional)"
-                            )
-                            InfoNoteCard(
-                                "APK mengontrol dan membaca relay melalui Blynk HTTPS API pada Virtual Pin V0–V3. ESP32 memakai MQTT Data Converter. Pemetaan Datastream ke topic MQTT dilakukan oleh script Converter di Blynk Console; kolom catatan mapping di atas tidak dipakai untuk koneksi APK dan boleh dikosongkan."
-                            )
-                        }
-                        TlsOption(tls) { tls = it }
-                    }
-
-                    MQTT_BROKER -> {
-                        ConfigSection("MQTT BROKER MANDIRI")
-
-                        ConfigField(
-                            value = host,
-                            onChange = { host = it },
-                            label = "Broker Host / IP"
-                        )
-
-                        ConfigField(
-                            value = port,
-                            onChange = { port = it },
-                            label = "Broker Port",
-                            number = true
-                        )
-
-                        ConfigField(
-                            value = username,
-                            onChange = { username = it },
-                            label = "Username"
-                        )
-
-                        ConfigField(
-                            value = password,
-                            onChange = { password = it },
-                            label = "Password",
-                            secret = true
-                        )
-
-                        ConfigField(
-                            value = clientId,
-                            onChange = { clientId = it },
-                            label = "Client ID"
-                        )
-
-                        TlsOption(tls) { tls = it }
-
-                        ConfigField(
-                            value = topics,
-                            onChange = { topics = it },
-                            label = "Topic per relay: cmd/relay1|state/relay1, cmd/relay2|state/relay2"
-                        )
-                    }
-                }
+                InfoNoteCard(
+                    "APK hanya menggunakan Blynk Device HTTPS API untuk membaca dan memperbarui datastream. " +
+                        "Jika firmware memakai Blynk MQTT Data Converter, proses Converter tetap berjalan di sisi Blynk/ESP32; " +
+                        "APK tidak membuka koneksi MQTT."
+                )
 
                 if (!isValid) {
                     val reason = when {
                         name.isBlank() -> "Nama perangkat wajib diisi."
                         count !in 1..32 -> "Jumlah relay harus 1–32."
-                        validPort == null || validPort !in 1..65535 -> "Port harus 1–65535."
                         validMonitoringInterval == null || validMonitoringInterval !in 5..3600 -> "Interval monitoring harus 5–3600 detik."
                         deviceId.isBlank() -> "Device ID tidak boleh kosong."
-                        protocol == BLYNK_MQTT_CONVERTER && token.isBlank() -> "Blynk Auth Token wajib diisi."
-                        protocol == BLYNK_MQTT_CONVERTER && host.isBlank() -> "Host Blynk wajib diisi (sgp1.blynk.cloud)."
-                        protocol == BLYNK_MQTT_CONVERTER && pins.split(',').map { it.trim() }.count { it.matches(Regex("(?i)^v\\d+$")) } < count -> "Isi minimal $count Virtual Pin valid: V0,V1,V2,V3."
-                        protocol == BLYNK && token.isBlank() -> "Blynk Auth Token wajib diisi."
-                        protocol == BLYNK && pins.split(',').count { it.isNotBlank() } < count -> "Virtual Pin belum lengkap."
-                        protocol == BLYNK_MQTT && (token.isBlank() || host.isBlank()) -> "Host dan Auth Token Blynk wajib diisi."
-                        protocol == BLYNK_MQTT && pins.split(',').count { it.isNotBlank() } < count -> "Nama Datastream belum lengkap."
-                        protocol == MQTT_BROKER && host.isBlank() -> "Host MQTT wajib diisi."
-                        protocol == MQTT_BROKER -> "Mapping topic MQTT belum lengkap."
+                        token.isBlank() -> "Blynk Auth Token wajib diisi."
+                        pins.split(',').map { it.trim() }.count { it.matches(Regex("(?i)^v\\d+$")) } < count -> "Isi minimal $count Virtual Pin valid: V0,V1,V2,V3."
                         else -> "Periksa kembali kolom wajib."
                     }
                     Surface(
@@ -2985,7 +2911,7 @@ fun DeviceConfigDialog(
                             blynkToken = token,
                             blynkVirtualPins = pins.trim(),
                             mqttHost = host.trim(),
-                            mqttPort = validPort ?: 1883,
+                            mqttPort = validPort ?: old?.mqttPort ?: 1883,
                             mqttUsername = username.trim(),
                             mqttPassword = password,
                             mqttClientId = clientId.trim(),
@@ -3123,43 +3049,6 @@ fun ProtocolChoice(
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-fun TlsOption(
-    enabled: Boolean,
-    onChange: (Boolean) -> Unit
-) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    "TLS / SSL",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
-                )
-                Text(
-                    "Gunakan koneksi terenkripsi",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Switch(
-                checked = enabled,
-                onCheckedChange = onChange
-            )
         }
     }
 }
