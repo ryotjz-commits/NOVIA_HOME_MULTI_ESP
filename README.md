@@ -1,4 +1,13 @@
-# NOVIA HOME — Multi ESP Controller — v1.6.0
+# NOVIA HOME — Multi ESP Controller — v2.2.3
+
+## v2.2.3 – Premium minimalist dashboard
+
+- Replaced the compact relay list on the Home tab with a premium card-based dashboard.
+- Added a device overview panel with connection indication, active relay count, and known-state count.
+- Relay controls are arranged in a two-column card layout with clearer channel labels and state feedback.
+- Renamed the primary navigation destinations to **Home** and **Energi** for a cleaner smart-home experience.
+- Kept relay command callbacks, optimistic UI behavior, communication adapters, polling, timer, schedule, and firmware integration unchanged.
+- Preserved the saved System / Light / Dark appearance selection from v2.2.2.
 
 Android application foundation for dynamic multi-device ESP32 management.
 
