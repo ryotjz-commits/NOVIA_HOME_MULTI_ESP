@@ -208,6 +208,9 @@ fun NoviaApp() {
     val communication = remember { DeviceCommunicationManager() }
     val relayStates = remember { mutableStateMapOf<String, Boolean>() }
     val relayBusy = remember { mutableStateMapOf<String, Boolean>() }
+    // Keep the user's latest command visible while the device/Blynk status catches up.
+    // A matching observed state confirms the command; a mismatch is ignored briefly.
+    val pendingRelayStates = remember { mutableStateMapOf<String, Pair<Boolean, Long>>() }
     val powerEngine = remember { PowerMonitorEngine(context) }
     val localStateClient = remember { LocalEspStateClient() }
     var powerRefresh by remember { mutableIntStateOf(0) }
@@ -254,6 +257,12 @@ fun NoviaApp() {
                                     else -> null
                                 }
                                 if (parsed != null) {
+                                    val pending = pendingRelayStates[key]
+                                    val observedAt = SystemClock.elapsedRealtime()
+                                    if (pending != null && parsed != pending.first && observedAt < pending.second) {
+                                        return@onSuccess
+                                    }
+                                    if (pending != null) pendingRelayStates.remove(key)
                                     val previous = relayStates[key]
                                     relayStates[key] = parsed
                                     val relayNameForPower = device.relayNames.split(',').getOrNull(relayIndex)?.trim().orEmpty().ifBlank { "Relay ${relayIndex + 1}" }
@@ -293,10 +302,16 @@ fun NoviaApp() {
                     .onSuccess { states ->
                         states.take(localDevice.relayCount).forEachIndexed { relayIndex, state ->
                             if (state != null) {
-                                val relayName = localDevice.relayNames.split(',').getOrNull(relayIndex)
-                                    ?.trim().orEmpty().ifBlank { "Relay ${relayIndex + 1}" }
-                                powerEngine.updateRelay(localDevice.id, relayIndex, relayName, state)
-                                relayStates["${localDevice.id}:$relayIndex"] = state
+                                val stateKey = "${localDevice.id}:$relayIndex"
+                                val pending = pendingRelayStates[stateKey]
+                                val observedAt = SystemClock.elapsedRealtime()
+                                if (pending == null || state == pending.first || observedAt >= pending.second) {
+                                    if (pending != null) pendingRelayStates.remove(stateKey)
+                                    val relayName = localDevice.relayNames.split(',').getOrNull(relayIndex)
+                                        ?.trim().orEmpty().ifBlank { "Relay ${relayIndex + 1}" }
+                                    powerEngine.updateRelay(localDevice.id, relayIndex, relayName, state)
+                                    relayStates[stateKey] = state
+                                }
                             }
                         }
                         powerRefresh++
@@ -677,13 +692,20 @@ fun NoviaApp() {
                                     val stateKey = "${device.id}:$relayIndex"
                                     if (relayBusy[stateKey] != true) scope.launch {
                                         relayBusy[stateKey] = true
+                                        val previousState = relayStates[stateKey]
+                                        pendingRelayStates[stateKey] = newValue to (SystemClock.elapsedRealtime() + 8_000L)
+                                        relayStates[stateKey] = newValue
                                         communication.setRelay(device, relayIndex, newValue)
                                             .onSuccess {
                                                 val relayName = device.relayNames.split(',').getOrNull(relayIndex)?.trim().orEmpty().ifBlank { "Relay ${relayIndex + 1}" }
                                                 eventDao.insert(RelayEventEntity(deviceId = device.id, deviceName = device.name, relayIndex = relayIndex, relayName = relayName, eventType = "COMMAND", detail = if (newValue) "ON diminta" else "OFF diminta"))
                                                 Toast.makeText(context, "${device.name}: perintah terkirim", Toast.LENGTH_SHORT).show()
                                             }
-                                            .onFailure { Toast.makeText(context, "Gagal mengirim: ${it.message}", Toast.LENGTH_LONG).show() }
+                                            .onFailure {
+                                                pendingRelayStates.remove(stateKey)
+                                                if (previousState == null) relayStates.remove(stateKey) else relayStates[stateKey] = previousState
+                                                Toast.makeText(context, "Gagal mengirim: ${it.message}", Toast.LENGTH_LONG).show()
+                                            }
                                         relayBusy[stateKey] = false
                                     }
                                 }
@@ -708,6 +730,9 @@ fun NoviaApp() {
                                     if (relayBusy[stateKey] != true) {
                                         scope.launch {
                                             relayBusy[stateKey] = true
+                                            val previousState = relayStates[stateKey]
+                                            pendingRelayStates[stateKey] = newValue to (SystemClock.elapsedRealtime() + 8_000L)
+                                            relayStates[stateKey] = newValue
                                             communication.setRelay(device, relayIndex, newValue)
                                                 .onSuccess {
                                                     val relayName = device.relayNames.split(',').getOrNull(relayIndex)?.trim().orEmpty().ifBlank { "Relay ${relayIndex + 1}" }
@@ -728,6 +753,8 @@ fun NoviaApp() {
                                                     ).show()
                                                 }
                                                 .onFailure {
+                                                    pendingRelayStates.remove(stateKey)
+                                                    if (previousState == null) relayStates.remove(stateKey) else relayStates[stateKey] = previousState
                                                     Toast.makeText(
                                                         context,
                                                         "Gagal mengirim: ${it.message}",
