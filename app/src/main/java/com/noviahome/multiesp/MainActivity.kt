@@ -581,12 +581,12 @@ fun NoviaApp() {
                         windowInsets = NavigationBarDefaults.windowInsets
                     ) {
                         val destinations = listOf(
-                            Triple("Saklar", Icons.Default.PowerSettingsNew, 0),
+                            Triple("Home", Icons.Default.PowerSettingsNew, 0),
                             Triple("Kontrol", Icons.Default.Tune, 1),
                             Triple("Timer", Icons.Default.Timer, 2),
                             Triple("Jadwal", Icons.Default.CalendarMonth, 3),
                             Triple("Monitor", Icons.Default.ShowChart, 4),
-                            Triple("Listrik", Icons.Default.Bolt, 5)
+                            Triple("Energi", Icons.Default.Bolt, 5)
                         )
                         destinations.forEach { (label, icon, section) ->
                             NavigationBarItem(
@@ -695,10 +695,11 @@ fun NoviaApp() {
                         }
                     } else if (selectedSection == 0) {
                         item(key = "simple-switches-${selectedDevice.id}") {
-                            SimpleSwitchPanel(
+                            PremiumRelayDashboard(
                                 device = selectedDevice,
                                 relayStates = relayStates,
                                 relayBusy = relayBusy,
+                                online = deviceConnectivity[selectedDevice.id],
                                 onRelayToggle = { relayIndex, newValue ->
                                     val device = selectedDevice
                                     val stateKey = "${device.id}:$relayIndex"
@@ -1915,29 +1916,174 @@ private fun EmptyDeviceState(onAddClick: () -> Unit) {
 }
 
 @Composable
-private fun SimpleSwitchPanel(
+private fun PremiumRelayDashboard(
     device: EspDeviceEntity,
     relayStates: Map<String, Boolean>,
     relayBusy: Map<String, Boolean>,
+    online: Boolean?,
     onRelayToggle: (Int, Boolean) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Saklar Relay", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Text("Kontrol ON/OFF langsung", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        repeat(device.relayCount) { index ->
-            val key = "${device.id}:$index"
-            val known = relayStates.containsKey(key)
-            val name = device.relayNames.split(',').getOrNull(index)?.trim().orEmpty().ifBlank { "Channel ${index + 1}" }
-            RelayControlRow(
-                index = index,
-                relayName = name,
-                known = known,
-                isOn = relayStates[key] == true,
-                isBusy = relayBusy[key] == true,
-                onTurnOn = { onRelayToggle(index, true) },
-                onTurnOff = { onRelayToggle(index, false) }
-            )
+    val activeCount = (0 until device.relayCount).count { relayStates["${device.id}:$it"] == true }
+    val knownCount = (0 until device.relayCount).count { relayStates.containsKey("${device.id}:$it") }
+    val statusLabel = when (online) {
+        true -> "Terhubung"
+        false -> "Tidak terhubung"
+        null -> "Memeriksa koneksi"
+    }
+    val statusTint = when (online) {
+        true -> MaterialTheme.colorScheme.secondary
+        false -> MaterialTheme.colorScheme.error
+        null -> MaterialTheme.colorScheme.tertiary
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(26.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Column(
+                modifier = Modifier
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                MaterialTheme.colorScheme.surface,
+                                MaterialTheme.colorScheme.secondary.copy(alpha = 0.06f)
+                            )
+                        )
+                    )
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(RoundedCornerShape(15.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.Memory, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(25.dp))
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Kontrol Rumah", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+                        Text(device.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Surface(shape = RoundedCornerShape(50), color = statusTint.copy(alpha = 0.13f)) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(Modifier.size(7.dp).clip(CircleShape).background(statusTint))
+                            Text(statusLabel, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = statusTint)
+                        }
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Relay menyala", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text("$activeCount", style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.primary)
+                            Text("/ ${device.relayCount} relay", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
+                        }
+                    }
+                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Status terbaca", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("$knownCount dari ${device.relayCount}", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+                    }
+                }
+            }
         }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Saklar perangkat", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                Text("Ketuk saklar untuk mengubah daya", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)) {
+                Text("${device.relayCount} CH", modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
+        val relayIndices = (0 until device.relayCount).toList()
+        relayIndices.chunked(2).forEach { rowItems ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                rowItems.forEach { index ->
+                    val key = "${device.id}:$index"
+                    val known = relayStates.containsKey(key)
+                    val isOn = relayStates[key] == true
+                    val busy = relayBusy[key] == true
+                    val name = device.relayNames.split(',').getOrNull(index)?.trim().orEmpty().ifBlank { "Relay ${index + 1}" }
+                    val accent = if (isOn) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(22.dp),
+                        color = if (isOn) MaterialTheme.colorScheme.secondary.copy(alpha = 0.09f) else MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, if (isOn) MaterialTheme.colorScheme.secondary.copy(alpha = 0.42f) else MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 15.dp, vertical = 15.dp),
+                            verticalArrangement = Arrangement.spacedBy(13.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                Box(
+                                    modifier = Modifier.size(40.dp).clip(RoundedCornerShape(13.dp))
+                                        .background(accent.copy(alpha = 0.13f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Default.PowerSettingsNew, contentDescription = null, tint = accent, modifier = Modifier.size(21.dp))
+                                }
+                                Text("CH ${index + 1}", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    when {
+                                        busy -> "Mengirim perintah…"
+                                        !known -> "Menunggu status"
+                                        isOn -> "Sedang menyala"
+                                        else -> "Sedang mati"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isOn) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(if (known && isOn) "ON" else "OFF", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = accent)
+                                Switch(
+                                    checked = known && isOn,
+                                    onCheckedChange = { onRelayToggle(index, it) },
+                                    enabled = !busy
+                                )
+                            }
+                        }
+                    }
+                }
+                if (rowItems.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+        Text(
+            "Status relay diperbarui otomatis dari perangkat. Perubahan saklar akan dikonfirmasi melalui koneksi aktif.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
