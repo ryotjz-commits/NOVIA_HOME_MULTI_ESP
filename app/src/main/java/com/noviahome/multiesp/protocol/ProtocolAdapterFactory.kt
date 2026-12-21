@@ -1,50 +1,53 @@
 package com.noviahome.multiesp.protocol
 
 import com.noviahome.multiesp.BLYNK
-import com.noviahome.multiesp.BLYNK_MQTT_CONVERTER
 import com.noviahome.multiesp.BLYNK_MQTT
+import com.noviahome.multiesp.BLYNK_MQTT_CONVERTER
 import com.noviahome.multiesp.MQTT_BROKER
 import com.noviahome.multiesp.EspDeviceEntity
 import com.noviahome.multiesp.SecureStorage
 
+/**
+ * All APK traffic is routed through the Blynk Cloud HTTPS Device API.
+ * Legacy MQTT protocol identifiers remain accepted so existing Room rows
+ * can still be opened and migrated without changing the database schema.
+ */
 object ProtocolAdapterFactory {
     fun create(device: EspDeviceEntity): ProtocolAdapter {
+        require(device.protocol in setOf(BLYNK, BLYNK_MQTT, BLYNK_MQTT_CONVERTER, MQTT_BROKER)) {
+            "Protokol perangkat tidak dikenal. Pilih Blynk Cloud HTTPS API dan simpan ulang konfigurasi."
+        }
+
         val names = device.relayNames.split(',').map { it.trim() }.filter { it.isNotEmpty() }
         val pins = device.blynkVirtualPins.split(',').map { it.trim() }
-        // MQTT mapping per relay: command/topic|status/topic, comma-separated.
-        val topicMappings = device.mqttTopics.split(',').map { raw ->
-            val parts = raw.trim().split('|', limit = 2)
-            parts.getOrElse(0) { "" }.trim() to parts.getOrElse(1) { "" }.trim()
-        }
         val relayMappings = (0 until device.relayCount).map { index ->
-            val topics = topicMappings.getOrNull(index) ?: ("" to "")
             RelayMapping(
                 name = names.getOrNull(index) ?: "Relay ${index + 1}",
-                blynkVirtualPin = pins.getOrNull(index).orEmpty(),
-                mqttCommandTopic = topics.first,
-                mqttStatusTopic = topics.second
+                blynkVirtualPin = pins.getOrNull(index).orEmpty()
             )
         }
         val token = runCatching { SecureStorage.decrypt(device.blynkTokenEncrypted) }.getOrDefault("")
-        val password = runCatching { SecureStorage.decrypt(device.mqttPasswordEncrypted) }.getOrDefault("")
+
+        // Older Converter records stored their Blynk regional hostname in mqttHost.
+        // Reuse it only when it is recognizably a Blynk Cloud hostname; never send
+        // an old standalone broker address to the HTTPS adapter.
+        val legacyHost = device.mqttHost
+            .removePrefix("https://")
+            .removePrefix("http://")
+            .trim()
+            .trimEnd('/')
+        val blynkHost = legacyHost.takeIf {
+            it.equals("blynk.cloud", ignoreCase = true) ||
+                it.endsWith(".blynk.cloud", ignoreCase = true)
+        } ?: "blynk.cloud"
+
         val config = DeviceConnectionConfig(
             deviceId = device.deviceId,
-            protocol = device.protocol,
+            protocol = BLYNK,
             relayMappings = relayMappings,
             blynkToken = token,
-            blynkServer = if (device.protocol == BLYNK_MQTT_CONVERTER) "https://${device.mqttHost.removePrefix("https://").removePrefix("http://").trimEnd('/')}" else "https://blynk.cloud",
-            mqttHost = if (device.protocol == BLYNK_MQTT && device.mqttHost.isBlank()) "blynk.cloud" else device.mqttHost,
-            mqttPort = if (device.protocol == BLYNK_MQTT && device.mqttPort == 1883) 8883 else device.mqttPort,
-            mqttUsername = if (device.protocol == BLYNK_MQTT && device.mqttUsername.isBlank()) "device" else device.mqttUsername,
-            mqttPassword = if (device.protocol == BLYNK_MQTT) token else password,
-            mqttClientId = device.mqttClientId,
-            mqttTls = device.mqttTls || device.protocol == BLYNK_MQTT
+            blynkServer = "https://$blynkHost"
         )
-        return when (device.protocol) {
-            BLYNK, BLYNK_MQTT_CONVERTER -> BlynkHttpAdapter(config)
-            BLYNK_MQTT -> BlynkMqttAdapter(config)
-            MQTT_BROKER -> MqttBrokerAdapter(config)
-            else -> error("Protokol tidak dikenal: ${device.protocol}")
-        }
+        return BlynkHttpAdapter(config)
     }
 }
