@@ -1,4 +1,16 @@
-# NOVIA HOME — Multi ESP Controller — v2.2.3
+# NOVIA HOME — Multi ESP Controller — v2.2.4
+
+## v2.2.4 – HTTPS-only APK communication
+
+- APK operational communication is now exclusively Blynk Cloud Device HTTPS API.
+- Removed the Paho MQTT dependency and MQTT adapter implementations from the APK.
+- MQTT protocol choices and MQTT connection forms are removed from the configuration UI.
+- Existing Room database MQTT columns and legacy protocol identifiers are retained; no database schema migration or column deletion is performed.
+- Existing legacy records are routed through the HTTPS adapter. Verify each device's Blynk Auth Token and Virtual Pin values; legacy standalone-MQTT records must be updated with valid Blynk credentials/pins before they can communicate.
+- Legacy Blynk regional hostnames are reused only when the stored hostname ends in `.blynk.cloud`; standalone broker addresses are never treated as Blynk HTTPS hosts.
+- Blynk MQTT Data Converter, if used by the ESP32/Blynk firmware side, remains outside the APK. The APK itself does not open an MQTT connection.
+- Version metadata updated to 2.2.4 (versionCode 18).
+
 
 ## v2.2.3 – Premium minimalist dashboard
 
