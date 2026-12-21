@@ -5,7 +5,7 @@
 
     <application
         android:allowBackup="false"
-        android:label="N2 IOT"
+        android:label="Novia Home"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
