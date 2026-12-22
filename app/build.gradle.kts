@@ -14,8 +14,8 @@ android {
         applicationId = "com.noviahome.multiesp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 23
-        versionName = "2.2.9"
+        versionCode = 25
+        versionName = "2.2.11-rc1"
     }
 
     compileOptions {
