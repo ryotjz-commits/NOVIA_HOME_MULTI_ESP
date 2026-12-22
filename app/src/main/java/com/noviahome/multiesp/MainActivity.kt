@@ -233,6 +233,7 @@ fun NoviaApp() {
     var powerRefresh by remember { mutableIntStateOf(0) }
     val deviceConnectivity = remember { mutableStateMapOf<Long, Boolean>() }
     val deviceLastPoll = remember { mutableStateMapOf<Long, Long>() }
+    val deviceLastBlynkSuccess = remember { mutableStateMapOf<Long, Long>() }
     // Shared automation state keeps the Kontrol and Monitoring tabs in sync.
     val timerDeadlines = remember { mutableStateMapOf<String, Long>() }
     val timerTargets = remember { mutableStateMapOf<String, Boolean>() }
@@ -265,7 +266,6 @@ fun NoviaApp() {
                     (0 until device.relayCount).forEach { relayIndex ->
                         communication.readRelay(device, relayIndex)
                             .onSuccess { raw ->
-                                successfulReads++
                                 val normalized = raw.trim().lowercase()
                                 val key = "${device.id}:$relayIndex"
                                 val parsed = when (normalized) {
@@ -274,6 +274,8 @@ fun NoviaApp() {
                                     else -> null
                                 }
                                 if (parsed != null) {
+                                    // Count only a response that can be interpreted as a real relay state.
+                                    successfulReads++
                                     val pending = pendingRelayStates[key]
                                     val observedAt = SystemClock.elapsedRealtime()
                                     if (pending != null && parsed != pending.first && observedAt < pending.second) {
@@ -302,6 +304,9 @@ fun NoviaApp() {
                             .onFailure { /* Keep polling remaining relays before evaluating this device. */ }
                     }
                     deviceConnectivity[device.id] = successfulReads > 0
+                    if (successfulReads > 0) {
+                        deviceLastBlynkSuccess[device.id] = SystemClock.elapsedRealtime()
+                    }
                     deviceLastPoll[device.id] = System.currentTimeMillis()
                 }
             }
@@ -309,29 +314,35 @@ fun NoviaApp() {
         }
     }
 
-    // Local ESP32 state is an additional Power Monitor source. It supplements the
-    // configured Blynk/MQTT reader and keeps energy tracking available without internet.
+    // Local ESP32 state is a fallback source only while Blynk HTTPS is offline.
+    // This prevents competing readers from overwriting relay and energy state.
     LaunchedEffect(localIp, selectedDeviceId, devices) {
         val localDevice = devices.firstOrNull { it.id == selectedDeviceId }
         if (localDevice != null) {
             while (isActive) {
                 runCatching { localStateClient.readRelayStates(localIp) }
                     .onSuccess { states ->
-                        states.take(localDevice.relayCount).forEachIndexed { relayIndex, state ->
-                            if (state != null) {
-                                val stateKey = "${localDevice.id}:$relayIndex"
-                                val pending = pendingRelayStates[stateKey]
-                                val observedAt = SystemClock.elapsedRealtime()
-                                if (pending == null || state == pending.first || observedAt >= pending.second) {
-                                    if (pending != null) pendingRelayStates.remove(stateKey)
-                                    val relayName = localDevice.relayNames.split(',').getOrNull(relayIndex)
-                                        ?.trim().orEmpty().ifBlank { "Relay ${relayIndex + 1}" }
-                                    powerEngine.updateRelay(localDevice.id, relayIndex, relayName, state)
-                                    relayStates[stateKey] = state
+                        val lastBlynkSuccess = deviceLastBlynkSuccess[localDevice.id] ?: 0L
+                        val blynkFresh = lastBlynkSuccess > 0L &&
+                            SystemClock.elapsedRealtime() - lastBlynkSuccess <= 15_000L
+                        if (!blynkFresh) {
+                            deviceConnectivity[localDevice.id] = false
+                            states.take(localDevice.relayCount).forEachIndexed { relayIndex, state ->
+                                if (state != null) {
+                                    val stateKey = "${localDevice.id}:$relayIndex"
+                                    val pending = pendingRelayStates[stateKey]
+                                    val observedAt = SystemClock.elapsedRealtime()
+                                    if (pending == null || state == pending.first || observedAt >= pending.second) {
+                                        if (pending != null) pendingRelayStates.remove(stateKey)
+                                        val relayName = localDevice.relayNames.split(',').getOrNull(relayIndex)
+                                            ?.trim().orEmpty().ifBlank { "Relay ${relayIndex + 1}" }
+                                        powerEngine.updateRelay(localDevice.id, relayIndex, relayName, state)
+                                        relayStates[stateKey] = state
+                                    }
                                 }
                             }
+                            powerRefresh++
                         }
-                        powerRefresh++
                     }
                 delay(2000)
             }
@@ -831,6 +842,7 @@ fun NoviaApp() {
                                     dao.deleteById(toDelete.id)
                                     deviceConnectivity.remove(toDelete.id)
                                     deviceLastPoll.remove(toDelete.id)
+                                    deviceLastBlynkSuccess.remove(toDelete.id)
                                     relayStates.keys.filter { it.startsWith("${toDelete.id}:") }.forEach(relayStates::remove)
                                     Toast.makeText(context, "Perangkat dihapus", Toast.LENGTH_SHORT).show()
                                 } catch (e: Exception) {
@@ -1434,6 +1446,12 @@ private fun AutomationPanel(
     val scope = rememberCoroutineScope()
     val names = device.relayNames.split(',')
     val count = minOf(device.relayCount, 4)
+    if (DeviceConfigValidation.hasN2AutomationPinConflict(device.blynkVirtualPins, device.relayCount)) {
+        InfoNoteCard(
+            "Timer/Jadwal N2 tidak diaktifkan untuk perangkat ini karena salah satu Virtual Pin relay memakai rentang V4–V23. Kontrol relay dan monitoring tetap tersedia. Gunakan mapping relay di luar rentang tersebut agar otomatisasi N2 dapat digunakan."
+        )
+        return
+    }
     var selected by remember(device.id, section) { mutableIntStateOf(0) }
     var expanded by remember { mutableStateOf(false) }
     var busy by remember(device.id, section) { mutableStateOf(false) }
@@ -1539,11 +1557,28 @@ private fun AutomationPanel(
                         val on = minute(onTimes[index]); val off = minute(offTimes[index])
                         if (on == null || off == null || on == off) Toast.makeText(context, "Jam harus valid (HH:mm) dan berbeda", Toast.LENGTH_LONG).show()
                         else scope.launch { busy = true
-                            val result = communication.writeAutomationPin(device, 8 + index, on.toString())
-                                .mapCatching { communication.writeAutomationPin(device, 12 + index, off.toString()).getOrThrow() }
-                                .mapCatching { communication.writeAutomationPin(device, 16 + index, if (enabled[index]) "1" else "0").getOrThrow() }
-                            result.onSuccess { Toast.makeText(context, "Jadwal CH${index + 1} tersimpan", Toast.LENGTH_SHORT).show() }
-                                .onFailure { Toast.makeText(context, "Gagal menyimpan: ${it.message}", Toast.LENGTH_LONG).show() }
+                            // Fail-safe sequence: disable first, update both times, then re-enable.
+                            // If any intermediate request fails, the firmware schedule remains disabled
+                            // rather than running with a partially updated ON/OFF pair.
+                            var disabledOnDevice = false
+                            val result = runCatching {
+                                communication.writeAutomationPin(device, 16 + index, "0").getOrThrow()
+                                disabledOnDevice = true
+                                communication.writeAutomationPin(device, 8 + index, on.toString()).getOrThrow()
+                                communication.writeAutomationPin(device, 12 + index, off.toString()).getOrThrow()
+                                if (enabled[index]) {
+                                    communication.writeAutomationPin(device, 16 + index, "1").getOrThrow()
+                                }
+                            }
+                            if (result.isSuccess) {
+                                Toast.makeText(context, "Jadwal CH${index + 1} tersimpan", Toast.LENGTH_SHORT).show()
+                            } else {
+                                if (disabledOnDevice) {
+                                    enabled[index] = false
+                                    scheduleEnabled[key] = false
+                                }
+                                Toast.makeText(context, "Gagal menyimpan: ${result.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
+                            }
                             busy = false
                         }
                     }) { Text("Simpan jadwal") }
@@ -2668,7 +2703,7 @@ fun DeviceConfigDialog(
         validMonitoringInterval != null && validMonitoringInterval in 5..3600 &&
         deviceId.isNotBlank() &&
         token.isNotBlank() &&
-        pins.split(',').map { it.trim() }.count { it.matches(Regex("(?i)^v\\d+$")) } >= count
+        DeviceConfigValidation.relayPinError(pins, count) == null
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -2790,7 +2825,7 @@ fun DeviceConfigDialog(
                         validMonitoringInterval == null || validMonitoringInterval !in 5..3600 -> "Interval monitoring harus 5–3600 detik."
                         deviceId.isBlank() -> "Device ID tidak boleh kosong."
                         token.isBlank() -> "Blynk Auth Token wajib diisi."
-                        pins.split(',').map { it.trim() }.count { it.matches(Regex("(?i)^v\\d+$")) } < count -> "Isi minimal $count Virtual Pin valid: V0,V1,V2,V3."
+                        DeviceConfigValidation.relayPinError(pins, count) != null -> DeviceConfigValidation.relayPinError(pins, count) ?: "Periksa Virtual Pin."
                         else -> "Periksa kembali kolom wajib."
                     }
                     Surface(
