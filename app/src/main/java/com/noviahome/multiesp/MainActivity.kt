@@ -2044,6 +2044,7 @@ private fun PremiumRelayDashboard(
             }
         }
 
+        // Widget grid mengikuti pola dashboard IoT: ringkas, konsisten, dan mudah dipindai.
         val relayIndices = (0 until device.relayCount).toList()
         relayIndices.chunked(2).forEach { rowItems ->
             Row(
@@ -2057,60 +2058,107 @@ private fun PremiumRelayDashboard(
                     val busy = relayBusy[key] == true
                     val name = device.relayNames.split(',').getOrNull(index)?.trim().orEmpty().ifBlank { "Relay ${index + 1}" }
                     val accent = if (isOn) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
+                    val cardColor = if (isOn) {
+                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.085f)
+                    } else MaterialTheme.colorScheme.surface
                     Surface(
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(18.dp),
-                        color = if (isOn) MaterialTheme.colorScheme.secondary.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, if (isOn) MaterialTheme.colorScheme.secondary.copy(alpha = 0.48f) else MaterialTheme.colorScheme.outlineVariant),
+                        shape = RoundedCornerShape(20.dp),
+                        color = cardColor,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isOn) MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f)
+                            else MaterialTheme.colorScheme.outlineVariant
+                        ),
                         shadowElevation = if (isOn) 2.dp else 0.dp
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(11.dp)
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 13.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
                                 Box(
-                                    modifier = Modifier.size(36.dp).clip(RoundedCornerShape(11.dp))
-                                        .background(accent.copy(alpha = 0.13f)),
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(13.dp))
+                                        .background(accent.copy(alpha = if (isOn) 0.19f else 0.11f)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.Default.PowerSettingsNew, contentDescription = null, tint = accent, modifier = Modifier.size(19.dp))
+                                    Icon(
+                                        Icons.Default.PowerSettingsNew,
+                                        contentDescription = null,
+                                        tint = accent,
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                 }
-                                Text("CH ${index + 1}", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = when {
+                                        busy -> MaterialTheme.colorScheme.tertiaryContainer
+                                        !known -> MaterialTheme.colorScheme.surfaceVariant
+                                        isOn -> MaterialTheme.colorScheme.secondaryContainer
+                                        else -> MaterialTheme.colorScheme.surfaceVariant
+                                    }
+                                ) {
+                                    Text(
+                                        when {
+                                            busy -> "PROSES"
+                                            !known -> "—"
+                                            isOn -> "ON"
+                                            else -> "OFF"
+                                        },
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = when {
+                                            busy -> MaterialTheme.colorScheme.onTertiaryContainer
+                                            !known -> MaterialTheme.colorScheme.onSurfaceVariant
+                                            isOn -> MaterialTheme.colorScheme.onSecondaryContainer
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    name,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                                 Text(
                                     when {
                                         busy -> "Mengirim perintah…"
                                         !known -> "Menunggu status"
                                         isOn -> "Sedang menyala"
-                                        else -> "Sedang mati"
+                                        else -> "Siap digunakan"
                                     },
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (isOn) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
                             Row(
-    modifier = Modifier.fillMaxWidth(),
-    verticalAlignment = Alignment.CenterVertically
-) {
-    Text(
-        if (known && isOn) "ON" else "OFF",
-        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-        color = accent
-    )
-
-    Spacer(Modifier.weight(1f))
-
-    Switch(
-        modifier = Modifier.padding(start = 16.dp),
-        checked = known && isOn,
-        onCheckedChange = { onRelayToggle(index, it) },
-        enabled = !busy
-    )
-}
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "CH ${index + 1}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.weight(1f))
+                                Switch(
+                                    checked = known && isOn,
+                                    onCheckedChange = { onRelayToggle(index, it) },
+                                    enabled = !busy
+                                )
+                            }
                         }
                     }
                 }
