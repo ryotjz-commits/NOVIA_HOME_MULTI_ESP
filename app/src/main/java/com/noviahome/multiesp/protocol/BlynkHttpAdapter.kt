@@ -13,8 +13,13 @@ class BlynkHttpAdapter(private val config: DeviceConnectionConfig) : ProtocolAda
             require(config.blynkToken.isNotBlank()) { "Blynk Auth Token belum diisi" }
             require(config.blynkServer.startsWith("https://", ignoreCase = true)) { "Blynk server harus HTTPS" }
             require(config.relayMappings.isNotEmpty()) { "Mapping relay belum dikonfigurasi" }
-            require(config.relayMappings.all { it.blynkVirtualPin.matches(Regex("(?i)^v\\d+$")) }) {
-                "Setiap relay harus memiliki Virtual Pin Blynk yang valid (contoh V0, V1)"
+            val pins = config.relayMappings.map { it.blynkVirtualPin.trim().lowercase() }
+            require(pins.all { com.noviahome.multiesp.DeviceConfigValidation.isValidRelayPin(it) }) {
+                "Virtual Pin relay tidak valid. Gunakan format V0, V1, V2 dan seterusnya."
+            }
+            val pinNumbers = pins.map { com.noviahome.multiesp.DeviceConfigValidation.relayPinNumber(it) }
+            require(pinNumbers.all { it != null } && pinNumbers.toSet().size == pinNumbers.size) {
+                "Virtual Pin relay tidak boleh duplikat"
             }
             // Do not probe every datastream during adapter creation. The first real
             // read/control request validates connectivity and avoids four startup
