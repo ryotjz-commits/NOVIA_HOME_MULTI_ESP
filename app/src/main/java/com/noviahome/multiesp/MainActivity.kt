@@ -1922,6 +1922,8 @@ private fun PremiumRelayDashboard(
     onRelayToggle: (Int, Boolean) -> Unit
 ) {
     val themeConfig = LocalNoviaThemeConfig.current
+    // Preferensi tata letak hanya memengaruhi presentasi widget, bukan perilaku relay.
+    var compactGrid by remember(device.id) { mutableStateOf(true) }
     val activeCount = (0 until device.relayCount).count { relayStates["${device.id}:$it"] == true }
     val knownCount = (0 until device.relayCount).count { relayStates.containsKey("${device.id}:$it") }
     val statusLabel = when {
@@ -2044,9 +2046,37 @@ private fun PremiumRelayDashboard(
             }
         }
 
-        // Widget grid mengikuti pola dashboard IoT: ringkas, konsisten, dan mudah dipindai.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Tampilan", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(8.dp))
+            listOf(false to "Daftar", true to "Grid").forEach { (gridMode, label) ->
+                val selected = compactGrid == gridMode
+                Surface(
+                    modifier = Modifier
+                        .padding(start = 5.dp)
+                        .clip(RoundedCornerShape(50))
+                        .clickable { compactGrid = gridMode },
+                    shape = RoundedCornerShape(50),
+                    color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Text(
+                        label,
+                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        // Grid dua kolom atau daftar satu kolom; keduanya memakai callback relay yang sama.
         val relayIndices = (0 until device.relayCount).toList()
-        relayIndices.chunked(2).forEach { rowItems ->
+        relayIndices.chunked(if (compactGrid) 2 else 1).forEach { rowItems ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(themeConfig.spacing.dp)
@@ -2162,7 +2192,7 @@ private fun PremiumRelayDashboard(
                         }
                     }
                 }
-                if (rowItems.size == 1) Spacer(Modifier.weight(1f))
+                if (compactGrid && rowItems.size == 1) Spacer(Modifier.weight(1f))
             }
         }
         Text(
