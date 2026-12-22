@@ -1774,42 +1774,34 @@ private fun DashboardSummaryHeader(
     val cs = MaterialTheme.colorScheme
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(22.dp),
         color = cs.surface,
         border = BorderStroke(1.dp, cs.outlineVariant),
-        shadowElevation = 2.dp
+        shadowElevation = 1.dp
     ) {
         Column(
             modifier = Modifier
-                .background(Brush.linearGradient(listOf(cs.primary.copy(alpha = 0.20f), cs.secondary.copy(alpha = 0.09f), cs.surface)))
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .background(
+                    Brush.linearGradient(
+                        listOf(cs.primary.copy(alpha = 0.13f), cs.surface, cs.secondary.copy(alpha = 0.07f))
+                    )
+                )
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier.size(46.dp).clip(RoundedCornerShape(15.dp))
-                        .background(cs.primary.copy(alpha = 0.16f)),
-                    contentAlignment = Alignment.Center
-                ) { Icon(Icons.Default.Hub, contentDescription = null, tint = cs.primary, modifier = Modifier.size(25.dp)) }
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("NOVIA HOME", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = 1.1.sp))
-                    Text("SMART LIVING • CONTROL CENTER", style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp), color = cs.onSurfaceVariant)
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("DASHBOARD", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp), color = cs.primary)
+                    Text("Ringkasan rumah", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+                    Text("Semua perangkat dalam satu kendali.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 }
-                Surface(shape = CircleShape, color = cs.secondary.copy(alpha = 0.14f)) {
-                    Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Box(Modifier.size(7.dp).clip(CircleShape).background(cs.secondary))
-                        Text("LIVE", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = cs.secondary)
-                    }
+                Surface(shape = RoundedCornerShape(14.dp), color = cs.primaryContainer.copy(alpha = 0.8f)) {
+                    Icon(Icons.Default.Hub, contentDescription = "NOVIA HOME", tint = cs.onPrimaryContainer, modifier = Modifier.padding(13.dp).size(25.dp))
                 }
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("Rumah dalam kendali.", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold))
-                Text("Pantau perangkat dan kelola seluruh relay dari satu tempat.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatChipCard(Modifier.weight(1f), Icons.Default.Router, "Perangkat online", "$onlineDevices / $totalDevices", cs.primary)
-                StatChipCard(Modifier.weight(1f), Icons.Default.Bolt, "Relay menyala", "$activeRelays / $totalRelays", cs.secondary)
+                StatChipCard(Modifier.weight(1f), Icons.Default.Router, "Online", "$onlineDevices / $totalDevices", cs.primary)
+                StatChipCard(Modifier.weight(1f), Icons.Default.Bolt, "Relay aktif", "$activeRelays / $totalRelays", cs.secondary)
             }
         }
     }
@@ -1947,9 +1939,10 @@ private fun PremiumRelayDashboard(
     Column(verticalArrangement = Arrangement.spacedBy(themeConfig.spacing.dp)) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(themeConfig.cardRadius.dp),
+            shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            shadowElevation = 1.dp
         ) {
             Column(
                 modifier = Modifier
@@ -1962,14 +1955,14 @@ private fun PremiumRelayDashboard(
                             )
                         )
                     )
-                     .padding(themeConfig.spacing.dp),
-                verticalArrangement = Arrangement.spacedBy(themeConfig.spacing.dp)
+                     .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
-                            .size(52.dp)
-                            .clip(RoundedCornerShape(16.dp))
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(13.dp))
                             .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
@@ -1982,7 +1975,7 @@ private fun PremiumRelayDashboard(
                     ) {
                         Text(
                             "Kontrol Rumah",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -2066,21 +2059,22 @@ private fun PremiumRelayDashboard(
                     val accent = if (isOn) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
                     Surface(
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape((themeConfig.cardRadius + 4).dp),
-                        color = if (isOn) MaterialTheme.colorScheme.secondary.copy(alpha = 0.11f) else MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, if (isOn) MaterialTheme.colorScheme.secondary.copy(alpha = 0.42f) else MaterialTheme.colorScheme.outlineVariant)
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (isOn) MaterialTheme.colorScheme.secondary.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, if (isOn) MaterialTheme.colorScheme.secondary.copy(alpha = 0.48f) else MaterialTheme.colorScheme.outlineVariant),
+                        shadowElevation = if (isOn) 2.dp else 0.dp
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 17.dp),
-                            verticalArrangement = Arrangement.spacedBy(15.dp)
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(11.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                                 Box(
-                                    modifier = Modifier.size(40.dp).clip(RoundedCornerShape(13.dp))
+                                    modifier = Modifier.size(36.dp).clip(RoundedCornerShape(11.dp))
                                         .background(accent.copy(alpha = 0.13f)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.Default.PowerSettingsNew, contentDescription = null, tint = accent, modifier = Modifier.size(21.dp))
+                                    Icon(Icons.Default.PowerSettingsNew, contentDescription = null, tint = accent, modifier = Modifier.size(19.dp))
                                 }
                                 Text("CH ${index + 1}", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
