@@ -231,8 +231,12 @@ fun NoviaApp() {
     val powerEngine = remember { PowerMonitorEngine(context) }
     val localStateClient = remember { LocalEspStateClient() }
     var powerRefresh by remember { mutableIntStateOf(0) }
+    // Connection truth comes only from Blynk isHardwareConnected, never from cached pin reads.
     val deviceConnectivity = remember { mutableStateMapOf<Long, Boolean>() }
-    val deviceLastPoll = remember { mutableStateMapOf<Long, Long>() }
+    val deviceCloudUnavailable = remember { mutableStateMapOf<Long, Boolean>() }
+    val deviceLastStatusCheck = remember { mutableStateMapOf<Long, Long>() }
+    val deviceLastOnline = remember { mutableStateMapOf<Long, Long>() }
+    // Relay-read freshness is tracked separately for local dashboard fallback.
     val deviceLastBlynkSuccess = remember { mutableStateMapOf<Long, Long>() }
     // Shared automation state keeps the Kontrol and Monitoring tabs in sync.
     val timerDeadlines = remember { mutableStateMapOf<String, Long>() }
@@ -303,11 +307,39 @@ fun NoviaApp() {
                             }
                             .onFailure { /* Keep polling remaining relays before evaluating this device. */ }
                     }
-                    deviceConnectivity[device.id] = successfulReads > 0
                     if (successfulReads > 0) {
                         deviceLastBlynkSuccess[device.id] = SystemClock.elapsedRealtime()
                     }
-                    deviceLastPoll[device.id] = System.currentTimeMillis()
+                }
+            }
+            delay(1000)
+        }
+    }
+
+    // Poll Blynk's official hardware-presence endpoint independently of relay datastreams.
+    // A newly-added device remains unverified until this endpoint returns true/false.
+    LaunchedEffect(devices.map { it.id }) {
+        val lastCheck = mutableMapOf<Long, Long>()
+        while (isActive) {
+            val now = SystemClock.elapsedRealtime()
+            devices.forEach { device ->
+                val dueForCheck = lastCheck[device.id]?.let { now - it >= 15_000L } ?: true
+                if (dueForCheck) {
+                    lastCheck[device.id] = now
+                    val checkedAt = System.currentTimeMillis()
+                    communication.isHardwareConnected(device)
+                        .onSuccess { connected ->
+                            deviceConnectivity[device.id] = connected
+                            deviceCloudUnavailable[device.id] = false
+                            deviceLastStatusCheck[device.id] = checkedAt
+                            if (connected) deviceLastOnline[device.id] = checkedAt
+                        }
+                        .onFailure {
+                            // Cloud/API failure is not proof that the ESP32 is offline.
+                            deviceConnectivity.remove(device.id)
+                            deviceCloudUnavailable[device.id] = true
+                            deviceLastStatusCheck[device.id] = checkedAt
+                        }
                 }
             }
             delay(1000)
@@ -326,7 +358,8 @@ fun NoviaApp() {
                         val blynkFresh = lastBlynkSuccess > 0L &&
                             SystemClock.elapsedRealtime() - lastBlynkSuccess <= 15_000L
                         if (!blynkFresh) {
-                            deviceConnectivity[localDevice.id] = false
+                            // Local relay telemetry may keep the dashboard useful, but it must
+                            // never overwrite the independent ESP32-to-Blynk connection status.
                             states.take(localDevice.relayCount).forEachIndexed { relayIndex, state ->
                                 if (state != null) {
                                     val stateKey = "${localDevice.id}:$relayIndex"
@@ -710,6 +743,7 @@ fun NoviaApp() {
                                 relayStates = relayStates,
                                 relayBusy = relayBusy,
                                 online = deviceConnectivity[selectedDevice.id],
+                                cloudUnavailable = deviceCloudUnavailable[selectedDevice.id] == true,
                                 onEdit = {
                                     editingDevice = selectedDevice
                                     editorOpen = true
@@ -746,7 +780,9 @@ fun NoviaApp() {
                             FleetMonitoringOverview(
                                 devices = devices,
                                 connectivity = deviceConnectivity,
-                                lastPoll = deviceLastPoll,
+                                lastPoll = deviceLastStatusCheck,
+                                cloudUnavailable = deviceCloudUnavailable,
+                                lastOnline = deviceLastOnline,
                                 relayStates = relayStates,
                                 recentEvents = recentEvents
                             )
@@ -755,7 +791,9 @@ fun NoviaApp() {
                             DeviceMonitoringPanel(
                                 device = selectedDevice,
                                 online = deviceConnectivity[selectedDevice.id],
-                                lastPollMillis = deviceLastPoll[selectedDevice.id],
+                                cloudUnavailable = deviceCloudUnavailable[selectedDevice.id] == true,
+                                lastPollMillis = deviceLastStatusCheck[selectedDevice.id],
+                                lastOnlineMillis = deviceLastOnline[selectedDevice.id],
                                 relayCount = selectedDevice.relayCount,
                                 knownRelayCount = (0 until selectedDevice.relayCount).count { relayStates.containsKey("${selectedDevice.id}:$it") },
                                 timerDeadlines = timerDeadlines,
@@ -841,7 +879,9 @@ fun NoviaApp() {
                                     eventDao.deleteForDevice(toDelete.id)
                                     dao.deleteById(toDelete.id)
                                     deviceConnectivity.remove(toDelete.id)
-                                    deviceLastPoll.remove(toDelete.id)
+                                    deviceCloudUnavailable.remove(toDelete.id)
+                                    deviceLastStatusCheck.remove(toDelete.id)
+                                    deviceLastOnline.remove(toDelete.id)
                                     deviceLastBlynkSuccess.remove(toDelete.id)
                                     relayStates.keys.filter { it.startsWith("${toDelete.id}:") }.forEach(relayStates::remove)
                                     Toast.makeText(context, "Perangkat dihapus", Toast.LENGTH_SHORT).show()
@@ -1108,12 +1148,13 @@ private fun FleetMonitoringOverview(
     devices: List<EspDeviceEntity>,
     connectivity: Map<Long, Boolean>,
     lastPoll: Map<Long, Long>,
+    cloudUnavailable: Map<Long, Boolean>,
+    lastOnline: Map<Long, Long>,
     relayStates: Map<String, Boolean>,
     recentEvents: List<RelayEventEntity>
 ) {
     val onlineCount = devices.count { connectivity[it.id] == true }
     val offlineCount = devices.count { connectivity[it.id] == false }
-    val checkingCount = devices.size - onlineCount - offlineCount
     val relayTotal = devices.sumOf { it.relayCount }
     val relayOn = devices.sumOf { device ->
         (0 until device.relayCount).count { relayStates["${device.id}:$it"] == true }
@@ -1137,10 +1178,13 @@ private fun FleetMonitoringOverview(
                     }
                     Icon(Icons.Default.Hub, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(25.dp))
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val cloudIssueCount = devices.count { cloudUnavailable[it.id] == true }
+                val unverifiedCount = devices.size - onlineCount - offlineCount - cloudIssueCount
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     MonitoringMetric(Modifier.weight(1f), Icons.Default.Cloud, "Online", onlineCount.toString(), MaterialTheme.colorScheme.secondary)
                     MonitoringMetric(Modifier.weight(1f), Icons.Default.ErrorOutline, "Offline", offlineCount.toString(), MaterialTheme.colorScheme.error)
-                    MonitoringMetric(Modifier.weight(1f), Icons.Default.Schedule, "Cek", checkingCount.toString(), MaterialTheme.colorScheme.tertiary)
+                    MonitoringMetric(Modifier.weight(1f), Icons.Default.WifiOff, "Cloud", cloudIssueCount.toString(), MaterialTheme.colorScheme.tertiary)
+                    MonitoringMetric(Modifier.weight(1f), Icons.Default.Schedule, "Belum", unverifiedCount.coerceAtLeast(0).toString(), MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -1169,14 +1213,24 @@ private fun FleetMonitoringOverview(
                     Text("Belum ada perangkat terdaftar.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 } else devices.forEach { device ->
                     val online = connectivity[device.id]
-                    val tint = when (online) { true -> MaterialTheme.colorScheme.secondary; false -> MaterialTheme.colorScheme.error; null -> MaterialTheme.colorScheme.tertiary }
-                    val status = when (online) { true -> "ONLINE"; false -> "OFFLINE"; null -> "MEMERIKSA" }
-                    val last = lastPoll[device.id]?.let { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it)) } ?: "Belum ada data"
+                    val tint = when {
+                        online == true -> MaterialTheme.colorScheme.secondary
+                        online == false -> MaterialTheme.colorScheme.error
+                        else -> MaterialTheme.colorScheme.tertiary
+                    }
+                    val status = when {
+                        online == true -> "ONLINE"
+                        online == false -> "OFFLINE"
+                        cloudUnavailable[device.id] == true -> "CLOUD TIDAK TERSEDIA"
+                        else -> "BELUM DIVERIFIKASI"
+                    }
+                    val last = lastPoll[device.id]?.let { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it)) } ?: "Belum dicek"
+                    val lastSeen = lastOnline[device.id]?.let { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it)) } ?: "Belum tercatat online sesi ini"
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)).padding(horizontal = 11.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Box(Modifier.size(9.dp).clip(CircleShape).background(tint))
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(device.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("${device.relayCount} relay • Update $last", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${device.relayCount} relay • Cek $last • Terakhir online $lastSeen", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                         Text(status, color = tint, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                     }
@@ -1350,7 +1404,9 @@ private fun RelayWattConfigRow(snapshot: RelayPowerSnapshot, deviceName: String,
 private fun DeviceMonitoringPanel(
     device: EspDeviceEntity,
     online: Boolean?,
+    cloudUnavailable: Boolean,
     lastPollMillis: Long?,
+    lastOnlineMillis: Long?,
     relayCount: Int,
     knownRelayCount: Int,
     timerDeadlines: Map<String, Long>,
@@ -1361,17 +1417,20 @@ private fun DeviceMonitoringPanel(
     clockNow: Long
 ) {
     val protocolName = "Blynk Cloud HTTPS API"
-    val statusColor = when (online) {
-        true -> MaterialTheme.colorScheme.secondary
-        false -> MaterialTheme.colorScheme.error
-        null -> MaterialTheme.colorScheme.onSurfaceVariant
+    val statusColor = when {
+        online == true -> MaterialTheme.colorScheme.secondary
+        online == false -> MaterialTheme.colorScheme.error
+        cloudUnavailable -> MaterialTheme.colorScheme.tertiary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-    val statusText = when (online) {
-        true -> "TERHUBUNG"
-        false -> "OFFLINE / GAGAL BACA"
-        null -> "MENUNGGU DATA"
+    val statusText = when {
+        online == true -> "TERHUBUNG KE BLYNK"
+        online == false -> "ESP32 OFFLINE"
+        cloudUnavailable -> "CLOUD TIDAK TERSEDIA"
+        else -> "BELUM DIVERIFIKASI"
     }
-    val lastUpdate = lastPollMillis?.let { DateFormat.getTimeInstance(DateFormat.MEDIUM).format(Date(it)) } ?: "Belum ada data"
+    val lastUpdate = lastPollMillis?.let { DateFormat.getTimeInstance(DateFormat.MEDIUM).format(Date(it)) } ?: "Belum ada pemeriksaan"
+    val lastOnline = lastOnlineMillis?.let { DateFormat.getTimeInstance(DateFormat.MEDIUM).format(Date(it)) } ?: "Belum tercatat online pada sesi aplikasi ini"
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -1394,8 +1453,8 @@ private fun DeviceMonitoringPanel(
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                MonitoringMetric(Modifier.weight(1f), Icons.Default.Cloud, "Koneksi", if (online == true) "Aktif" else if (online == false) "Terputus" else "Checking", statusColor)
-                MonitoringMetric(Modifier.weight(1f), Icons.Default.Schedule, "Interval", "${device.monitoringIntervalSec} detik", MaterialTheme.colorScheme.primary)
+                MonitoringMetric(Modifier.weight(1f), Icons.Default.Cloud, "Koneksi", when { online == true -> "Aktif"; online == false -> "Offline"; cloudUnavailable -> "Cloud error"; else -> "Belum dicek" }, statusColor)
+                MonitoringMetric(Modifier.weight(1f), Icons.Default.Schedule, "Cek status", "15 detik", MaterialTheme.colorScheme.primary)
                 MonitoringMetric(Modifier.weight(1f), Icons.Default.Memory, "Data relay", "$knownRelayCount/$relayCount", MaterialTheme.colorScheme.secondary)
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -1405,13 +1464,14 @@ private fun DeviceMonitoringPanel(
                     Text(protocolName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                 }
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("UPDATE TERAKHIR", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("PEMERIKSAAN STATUS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(lastUpdate, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                 }
             }
+            Text("Terakhir terdeteksi online: $lastOnline", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             AutomationStatusSummary(device, timerDeadlines, timerTargets, scheduleOnTimes, scheduleOffTimes, scheduleEnabled, clockNow)
             Text(
-                "Status Blynk ditentukan dari keberhasilan pembacaan Virtual Pin melalui HTTPS API.",
+                "Status koneksi memakai endpoint resmi Blynk isHardwareConnected. Pembacaan Virtual Pin hanya dipakai untuk data relay, bukan bukti perangkat online.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1877,6 +1937,7 @@ private fun PremiumRelayDashboard(
     relayStates: Map<String, Boolean>,
     relayBusy: Map<String, Boolean>,
     online: Boolean?,
+    cloudUnavailable: Boolean,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onRelayToggle: (Int, Boolean) -> Unit
@@ -1884,10 +1945,11 @@ private fun PremiumRelayDashboard(
     val themeConfig = LocalNoviaThemeConfig.current
     val activeCount = (0 until device.relayCount).count { relayStates["${device.id}:$it"] == true }
     val knownCount = (0 until device.relayCount).count { relayStates.containsKey("${device.id}:$it") }
-    val statusLabel = when (online) {
-        true -> "Terhubung"
-        false -> "Tidak terhubung"
-        null -> "Memeriksa koneksi"
+    val statusLabel = when {
+        online == true -> "Terhubung ke Blynk"
+        online == false -> "ESP32 Offline"
+        cloudUnavailable -> "Cloud tidak tersedia"
+        else -> "Belum diverifikasi"
     }
     val statusTint = when (online) {
         true -> MaterialTheme.colorScheme.secondary
