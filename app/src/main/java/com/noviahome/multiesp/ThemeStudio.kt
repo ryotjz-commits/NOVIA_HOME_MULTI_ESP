@@ -28,6 +28,8 @@ data class NoviaThemeConfig(
     val textHex: String = "#F4F7FB",
     val mutedTextHex: String = "#A7B4C5",
     val secondaryHex: String = "#28CDB8",
+    val brandStartHex: String = "#0C7770",
+    val brandEndHex: String = "#123C46",
     val fontScale: Float = 1f,
     val cardRadius: Int = 22,
     val spacing: Int = 16,
@@ -51,6 +53,8 @@ fun loadSavedNoviaThemes(prefs: android.content.SharedPreferences): List<SavedNo
             textHex = c.optString("textHex", "#F4F7FB"),
             mutedTextHex = c.optString("mutedTextHex", "#A7B4C5"),
             secondaryHex = c.optString("secondaryHex", "#28CDB8"),
+            brandStartHex = c.optString("brandStartHex", "#0C7770"),
+            brandEndHex = c.optString("brandEndHex", "#123C46"),
             fontScale = c.optDouble("fontScale", 1.0).toFloat().coerceIn(0.85f, 1.25f),
             cardRadius = c.optInt("cardRadius", 22).coerceIn(8, 32),
             spacing = c.optInt("spacing", 16).coerceIn(8, 28),
@@ -67,7 +71,8 @@ fun saveNamedNoviaTheme(prefs: android.content.SharedPreferences, name: String, 
         val c = saved.config
         val configJson = org.json.JSONObject().put("preset", c.preset).put("accentHex", c.accentHex)
             .put("backgroundHex", c.backgroundHex).put("cardHex", c.cardHex).put("textHex", c.textHex)
-            .put("mutedTextHex", c.mutedTextHex).put("secondaryHex", c.secondaryHex).put("fontScale", c.fontScale)
+            .put("mutedTextHex", c.mutedTextHex).put("secondaryHex", c.secondaryHex)
+            .put("brandStartHex", c.brandStartHex).put("brandEndHex", c.brandEndHex).put("fontScale", c.fontScale)
             .put("cardRadius", c.cardRadius).put("spacing", c.spacing).put("boldText", c.boldText)
         array.put(org.json.JSONObject().put("name", saved.name).put("config", configJson))
     }
@@ -80,7 +85,8 @@ fun deleteNamedNoviaTheme(prefs: android.content.SharedPreferences, name: String
         val c = saved.config
         val configJson = org.json.JSONObject().put("preset", c.preset).put("accentHex", c.accentHex)
             .put("backgroundHex", c.backgroundHex).put("cardHex", c.cardHex).put("textHex", c.textHex)
-            .put("mutedTextHex", c.mutedTextHex).put("secondaryHex", c.secondaryHex).put("fontScale", c.fontScale)
+            .put("mutedTextHex", c.mutedTextHex).put("secondaryHex", c.secondaryHex)
+            .put("brandStartHex", c.brandStartHex).put("brandEndHex", c.brandEndHex).put("fontScale", c.fontScale)
             .put("cardRadius", c.cardRadius).put("spacing", c.spacing).put("boldText", c.boldText)
         array.put(org.json.JSONObject().put("name", saved.name).put("config", configJson))
     }
@@ -107,6 +113,8 @@ fun loadNoviaTheme(prefs: android.content.SharedPreferences): NoviaThemeConfig {
         textHex = prefs.getString("theme_text", defaults.textHex) ?: defaults.textHex,
         mutedTextHex = prefs.getString("theme_muted_text", defaults.mutedTextHex) ?: defaults.mutedTextHex,
         secondaryHex = prefs.getString("theme_secondary", defaults.secondaryHex) ?: defaults.secondaryHex,
+        brandStartHex = prefs.getString("theme_brand_start", defaults.brandStartHex) ?: defaults.brandStartHex,
+        brandEndHex = prefs.getString("theme_brand_end", defaults.brandEndHex) ?: defaults.brandEndHex,
         fontScale = prefs.getFloat("theme_font_scale", defaults.fontScale).coerceIn(0.85f, 1.25f),
         cardRadius = prefs.getInt("theme_card_radius", defaults.cardRadius).coerceIn(8, 32),
         spacing = prefs.getInt("theme_spacing", defaults.spacing).coerceIn(8, 28),
@@ -123,6 +131,8 @@ fun saveNoviaTheme(prefs: android.content.SharedPreferences, config: NoviaThemeC
         .putString("theme_text", config.textHex)
         .putString("theme_muted_text", config.mutedTextHex)
         .putString("theme_secondary", config.secondaryHex)
+        .putString("theme_brand_start", config.brandStartHex)
+        .putString("theme_brand_end", config.brandEndHex)
         .putFloat("theme_font_scale", config.fontScale)
         .putInt("theme_card_radius", config.cardRadius)
         .putInt("theme_spacing", config.spacing)
@@ -130,7 +140,7 @@ fun saveNoviaTheme(prefs: android.content.SharedPreferences, config: NoviaThemeC
         .apply()
 }
 
-private fun parseThemeColor(value: String, fallback: Color): Color = try {
+fun parseThemeColor(value: String, fallback: Color): Color = try {
     Color(android.graphics.Color.parseColor(value))
 } catch (_: Exception) { fallback }
 
@@ -244,6 +254,22 @@ fun ThemeStudioControls(config: NoviaThemeConfig, onChange: (NoviaThemeConfig) -
         ThemeHexField("Warna teks utama", config.textHex) { onChange(config.copy(preset = "CUSTOM", textHex = it)) }
         ThemeHexField("Warna teks sekunder", config.mutedTextHex) { onChange(config.copy(preset = "CUSTOM", mutedTextHex = it)) }
         ThemeHexField("Warna aksen sekunder", config.secondaryHex) { onChange(config.copy(preset = "CUSTOM", secondaryHex = it)) }
+        HorizontalDivider()
+        Text("Branding NOVIA HOME", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        Text("Atur gradasi latar kartu nama pada menu samping.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        ThemeHexField("Warna gradasi awal", config.brandStartHex) { onChange(config.copy(brandStartHex = it)) }
+        ThemeHexField("Warna gradasi akhir", config.brandEndHex) { onChange(config.copy(brandEndHex = it)) }
+        Surface(shape = RoundedCornerShape(18.dp)) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(parseThemeColor(config.brandStartHex, Color(0xFF0C7770)), parseThemeColor(config.brandEndHex, Color(0xFF123C46)))))
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text("NOVIA HOME", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+                Text("SMART HOME CONTROLLER", color = Color.White.copy(alpha = 0.82f), style = MaterialTheme.typography.labelSmall)
+            }
+        }
         HorizontalDivider()
         Text("My Theme", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         OutlinedTextField(

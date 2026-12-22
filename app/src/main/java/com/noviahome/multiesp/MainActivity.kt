@@ -432,12 +432,15 @@ fun NoviaApp() {
                         contentPadding = PaddingValues(vertical = 12.dp)
                     ) {
                         item {
+                            val brandStart = parseThemeColor(themeConfig.brandStartHex, Color(0xFF0C7770))
+                            val brandEnd = parseThemeColor(themeConfig.brandEndHex, Color(0xFF123C46))
+                            val brandForeground = if ((brandStart.luminance() + brandEnd.luminance()) / 2f > 0.48f) Color(0xFF111827) else Color.White
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 14.dp, vertical = 10.dp)
                                     .clip(RoundedCornerShape(22.dp))
-                                    .background(Brush.linearGradient(listOf(Color(0xFF0C7770), Color(0xFF123C46))))
+                                    .background(Brush.linearGradient(listOf(brandStart, brandEnd)))
                                     .padding(18.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
@@ -445,9 +448,9 @@ fun NoviaApp() {
                                     modifier = Modifier.size(42.dp).clip(RoundedCornerShape(14.dp))
                                         .background(Color.White.copy(alpha = 0.16f)),
                                     contentAlignment = Alignment.Center
-                                ) { Icon(Icons.Default.Hub, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp)) }
-                                Text("NOVIA HOME", color = Color.White, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp))
-                                Text("SMART HOME CONTROLLER", color = Color.White.copy(alpha = 0.78f), style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp))
+                                ) { Icon(Icons.Default.Hub, contentDescription = null, tint = brandForeground, modifier = Modifier.size(24.dp)) }
+                                Text("NOVIA HOME", color = brandForeground, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp))
+                                Text("SMART HOME CONTROLLER", color = brandForeground.copy(alpha = 0.82f), style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp))
                             }
                             Text("MENU UTAMA", modifier = Modifier.padding(start = 28.dp, top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
                             NavigationDrawerItem(
