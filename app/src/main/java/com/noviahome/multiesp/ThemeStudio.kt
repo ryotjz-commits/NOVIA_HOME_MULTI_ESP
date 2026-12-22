@@ -137,20 +137,38 @@ private fun parseThemeColor(value: String, fallback: Color): Color = try {
 fun noviaColorScheme(config: NoviaThemeConfig, dark: Boolean): ColorScheme {
     val accent = parseThemeColor(config.accentHex, Color(0xFF00D9EE))
     val secondary = parseThemeColor(config.secondaryHex, Color(0xFF28CDB8))
-    val rawBackground = parseThemeColor(config.backgroundHex, if (dark) Color(0xFF0B111D) else Color(0xFFF3F6FA))
-    val rawSurface = parseThemeColor(config.cardHex, if (dark) Color(0xFF172334) else Color.White)
-    val rawForeground = parseThemeColor(config.textHex, if (dark) Color(0xFFF4F7FB) else Color(0xFF17202D))
-    val rawMuted = parseThemeColor(config.mutedTextHex, if (dark) Color(0xFFA7B4C5) else Color(0xFF64748B))
-    // Presets are authored in dark colors; switch to readable light defaults when Light mode is selected.
-    val background = if (!dark && rawBackground.luminance() < 0.35f) Color(0xFFF3F6FA) else rawBackground
-    val surface = if (!dark && rawSurface.luminance() < 0.45f) Color.White else rawSurface
-    val foreground = if (!dark && rawForeground.luminance() > 0.55f) Color(0xFF17202D) else rawForeground
-    val muted = if (!dark && rawMuted.luminance() > 0.55f) Color(0xFF64748B) else rawMuted
+    val rawBackground = parseThemeColor(config.backgroundHex, Color(0xFF0B111D))
+    val rawSurface = parseThemeColor(config.cardHex, Color(0xFF172334))
+    val rawForeground = parseThemeColor(config.textHex, Color(0xFFF4F7FB))
+    val rawMuted = parseThemeColor(config.mutedTextHex, Color(0xFFA7B4C5))
+
+    // Adaptive dual palette: retain accent hues, but generate readable mode-specific
+    // neutrals when a saved/custom color belongs to the opposite luminance family.
+    val background = when {
+        dark && rawBackground.luminance() > 0.42f -> Color(0xFF10151E)
+        !dark && rawBackground.luminance() < 0.42f -> Color(0xFFF3F6FA)
+        else -> rawBackground
+    }
+    val surface = when {
+        dark && rawSurface.luminance() > 0.50f -> Color(0xFF1B2635)
+        !dark && rawSurface.luminance() < 0.48f -> Color.White
+        else -> rawSurface
+    }
+    val foreground = when {
+        dark && rawForeground.luminance() < 0.48f -> Color(0xFFF4F7FB)
+        !dark && rawForeground.luminance() > 0.55f -> Color(0xFF17202D)
+        else -> rawForeground
+    }
+    val muted = when {
+        dark && rawMuted.luminance() < 0.42f -> Color(0xFFA7B4C5)
+        !dark && rawMuted.luminance() > 0.58f -> Color(0xFF64748B)
+        else -> rawMuted
+    }
     val onAccent = if (accent.luminance() > 0.48f) Color(0xFF111827) else Color.White
     return if (dark) darkColorScheme(
         primary = accent, onPrimary = onAccent,
         primaryContainer = accent.copy(alpha = 0.22f), onPrimaryContainer = foreground,
-        secondary = secondary, onSecondary = Color(0xFF061B19),
+        secondary = secondary, onSecondary = if (secondary.luminance() > 0.48f) Color(0xFF102018) else Color.White,
         secondaryContainer = secondary.copy(alpha = 0.20f), onSecondaryContainer = foreground,
         tertiary = Color(0xFFFFC45C), background = background, onBackground = foreground,
         surface = surface, onSurface = foreground,
@@ -160,7 +178,7 @@ fun noviaColorScheme(config: NoviaThemeConfig, dark: Boolean): ColorScheme {
     ) else lightColorScheme(
         primary = accent, onPrimary = onAccent,
         primaryContainer = accent.copy(alpha = 0.20f), onPrimaryContainer = foreground,
-        secondary = secondary, onSecondary = onAccent,
+        secondary = secondary, onSecondary = if (secondary.luminance() > 0.48f) Color(0xFF102018) else Color.White,
         secondaryContainer = secondary.copy(alpha = 0.18f), onSecondaryContainer = foreground,
         tertiary = Color(0xFFB76A00), background = background, onBackground = foreground,
         surface = surface, onSurface = foreground,
@@ -280,16 +298,32 @@ fun ThemeStudioControls(config: NoviaThemeConfig, onChange: (NoviaThemeConfig) -
 @Composable
 private fun ThemeHexField(label: String, value: String, onValidChange: (String) -> Unit) {
     var text by androidx.compose.runtime.remember(value) { androidx.compose.runtime.mutableStateOf(value) }
-    OutlinedTextField(
-        value = text,
-        onValueChange = { input ->
-            val normalized = input.trim().uppercase()
-            text = normalized
-            if (normalized.matches(Regex("^#[0-9A-F]{6}$"))) onValidChange(normalized)
-        },
+    Row(
         modifier = Modifier.fillMaxWidth(),
-        label = { Text(label) },
-        singleLine = true,
-        supportingText = { Text("Format #RRGGBB", style = MaterialTheme.typography.labelSmall) }
-    )
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val previewColor = try {
+            Color(android.graphics.Color.parseColor(text))
+        } catch (_: Exception) {
+            MaterialTheme.colorScheme.surfaceVariant
+        }
+        Box(
+            Modifier.size(42.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(previewColor)
+        )
+        OutlinedTextField(
+            value = text,
+            onValueChange = { input ->
+                val normalized = input.trim().uppercase()
+                text = normalized
+                if (normalized.matches(Regex("^#[0-9A-F]{6}$"))) onValidChange(normalized)
+            },
+            modifier = Modifier.weight(1f),
+            label = { Text(label) },
+            singleLine = true,
+            supportingText = { Text("Pratinjau warna · #RRGGBB", style = MaterialTheme.typography.labelSmall) }
+        )
+    }
 }
