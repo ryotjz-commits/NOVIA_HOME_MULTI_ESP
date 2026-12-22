@@ -1408,15 +1408,16 @@ private fun PowerMonitorPanel(
 
 @Composable
 private fun PowerMetric(modifier: Modifier, label: String, value: String) {
+    val accent = MaterialTheme.colorScheme.primary
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        shape = RoundedCornerShape(14.dp),
+        color = accent.copy(alpha = 0.06f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.22f))
     ) {
-        Column(Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(label.uppercase(), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
         }
     }
 }
@@ -1528,14 +1529,28 @@ private fun DeviceMonitoringPanel(
 private fun MonitoringMetric(modifier: Modifier, icon: ImageVector, label: String, value: String, tint: Color) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        shape = RoundedCornerShape(14.dp),
+        color = tint.copy(alpha = 0.08f),
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.24f))
     ) {
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-            Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(
+            Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalAlignment = Alignment.Start
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(tint.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
@@ -1767,17 +1782,58 @@ private fun AutomationPanel(
 
 @Composable
 private fun StatusAutomationBox(title: String, subtitle: String, value: String, active: Boolean) {
+    val accent by animateColorAsState(
+        targetValue = if (active) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = tween(220),
+        label = "autoAccent"
+    )
+    val bg by animateColorAsState(
+        targetValue = if (active) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.12f)
+        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+        animationSpec = tween(220),
+        label = "autoBg"
+    )
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = if (active) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-        border = BorderStroke(1.dp, if (active) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant)
+        shape = RoundedCornerShape(14.dp),
+        color = bg,
+        border = BorderStroke(1.dp, if (active) accent.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outlineVariant)
     ) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, color = if (active) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(accent.copy(alpha = if (active) 0.2f else 0.1f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    if (active) Icons.Default.Timer else Icons.Default.Schedule,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, color = accent, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.6.sp))
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = if (active) 0.85f else 0.5f),
+                border = BorderStroke(0.5.dp, accent.copy(alpha = 0.25f))
+            ) {
+                Text(
+                    value,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (active) accent else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
@@ -1870,19 +1926,52 @@ private fun DashboardSummaryHeader(
     totalRelays: Int
 ) {
     val cs = MaterialTheme.colorScheme
+    val relayRatio = if (totalRelays > 0) (activeRelays.toFloat() / totalRelays.toFloat()).coerceIn(0f, 1f) else 0f
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         color = cs.surface,
-        border = BorderStroke(1.dp, cs.outlineVariant)
+        border = BorderStroke(1.dp, cs.outlineVariant),
+        tonalElevation = 1.dp
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            StatChipCard(Modifier.weight(1f), Icons.Default.Router, "Perangkat", "$onlineDevices/$totalDevices", cs.primary)
-            StatChipCard(Modifier.weight(1f), Icons.Default.Bolt, "Relay ON", "$activeRelays/$totalRelays", cs.secondary)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                StatChipCard(Modifier.weight(1f), Icons.Default.Router, "Perangkat Online", "$onlineDevices / $totalDevices", cs.primary)
+                StatChipCard(Modifier.weight(1f), Icons.Default.Bolt, "Relay Aktif", "$activeRelays / $totalRelays", cs.secondary)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "UTILISASI RELAY",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp),
+                        color = cs.onSurfaceVariant
+                    )
+                    Text(
+                        "${(relayRatio * 100).toInt()}%",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = if (activeRelays > 0) cs.primary else cs.onSurfaceVariant
+                    )
+                }
+                LinearProgressIndicator(
+                    progress = { relayRatio },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(CircleShape),
+                    color = cs.primary,
+                    trackColor = cs.surfaceVariant
+                )
+            }
         }
     }
 }
@@ -1897,9 +1986,9 @@ private fun StatChipCard(
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        shape = RoundedCornerShape(14.dp),
+        color = accentColor.copy(alpha = 0.06f),
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.22f))
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1908,16 +1997,16 @@ private fun StatChipCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(32.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(accentColor.copy(alpha = 0.14f)),
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(accentColor.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(17.dp))
+                Icon(icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(18.dp))
             }
             Column {
                 Text(value, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-                Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -1925,48 +2014,69 @@ private fun StatChipCard(
 
 @Composable
 private fun EmptyDeviceState(onAddClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 12.dp),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            .padding(top = 18.dp),
+        shape = RoundedCornerShape(22.dp),
+        color = cs.surface,
+        border = BorderStroke(1.dp, cs.outlineVariant),
+        tonalElevation = 1.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(28.dp),
+                .padding(horizontal = 28.dp, vertical = 34.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(
                 modifier = Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                    .size(72.dp)
+                    .clip(CircleShape)
+                    .background(cs.primary.copy(alpha = 0.08f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    Icons.Default.Devices,
-                    contentDescription = null,
-                    modifier = Modifier.size(28.dp),
-                    tint = MaterialTheme.colorScheme.primary
-                )
+                Box(
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(cs.primary.copy(alpha = 0.22f), cs.secondary.copy(alpha = 0.16f))
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.Devices,
+                        contentDescription = null,
+                        modifier = Modifier.size(28.dp),
+                        tint = cs.primary
+                    )
+                }
             }
-            Spacer(Modifier.height(14.dp))
-            Text("Belum Ada Perangkat ESP32", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(18.dp))
             Text(
-                "Tambahkan perangkat untuk mulai mengontrol relay lewat Blynk Cloud.",
+                "Belum Ada Perangkat ESP32",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Tambahkan perangkat pertama untuk mulai mengontrol relay, memantau status, dan mengatur jadwal lewat Blynk Cloud.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = cs.onSurfaceVariant,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
-            Spacer(Modifier.height(18.dp))
-            Button(onClick = onAddClick, shape = RoundedCornerShape(12.dp)) {
+            Spacer(Modifier.height(22.dp))
+            Button(
+                onClick = onAddClick,
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp)
+            ) {
                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Tambah Perangkat")
+                Spacer(Modifier.width(8.dp))
+                Text("Tambah Perangkat", fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -2074,20 +2184,42 @@ private fun PremiumRelayDashboard(
                     val isOn = relayStates[key] == true
                     val busy = relayBusy[key] == true
                     val name = device.relayNames.split(',').getOrNull(index)?.trim().orEmpty().ifBlank { "Relay ${index + 1}" }
-                    val accent = if (isOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    val accent by animateColorAsState(
+                        targetValue = when {
+                            busy -> MaterialTheme.colorScheme.tertiary
+                            isOn -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        animationSpec = tween(220),
+                        label = "relayAccent-$key"
+                    )
+                    val cardBg by animateColorAsState(
+                        targetValue = if (isOn) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+                        else MaterialTheme.colorScheme.surface,
+                        animationSpec = tween(220),
+                        label = "relayBg-$key"
+                    )
+                    val cardBorder by animateColorAsState(
+                        targetValue = when {
+                            busy -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)
+                            isOn -> MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                            else -> MaterialTheme.colorScheme.outlineVariant
+                        },
+                        animationSpec = tween(220),
+                        label = "relayBorder-$key"
+                    )
 
                     Surface(
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (isOn) MaterialTheme.colorScheme.primary.copy(alpha = 0.06f) else MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(
-                            1.dp,
-                            if (isOn) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-                            else MaterialTheme.colorScheme.outlineVariant
-                        )
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable(enabled = !busy) { onRelayToggle(index, !(known && isOn)) },
+                        shape = RoundedCornerShape(18.dp),
+                        color = cardBg,
+                        border = BorderStroke(if (isOn) 1.3.dp else 1.dp, cardBorder)
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 12.dp),
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 13.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Row(
@@ -2097,34 +2229,59 @@ private fun PremiumRelayDashboard(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(32.dp)
-                                        .clip(RoundedCornerShape(9.dp))
-                                        .background(accent.copy(alpha = 0.14f)),
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(11.dp))
+                                        .background(accent.copy(alpha = if (isOn) 0.20f else 0.12f)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.Default.PowerSettingsNew, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                                    Icon(
+                                        Icons.Default.PowerSettingsNew,
+                                        contentDescription = null,
+                                        tint = accent,
+                                        modifier = Modifier.size(19.dp)
+                                    )
                                 }
-                                Text(
-                                    when {
-                                        busy -> "SYNC"
-                                        !known -> "—"
-                                        isOn -> "ON"
-                                        else -> "OFF"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = when {
-                                        busy -> MaterialTheme.colorScheme.tertiary
-                                        isOn -> MaterialTheme.colorScheme.primary
-                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
-                                )
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = accent.copy(alpha = if (isOn || busy) 0.16f else 0.08f)
+                                ) {
+                                    Text(
+                                        when {
+                                            busy -> "SYNC"
+                                            !known -> "—"
+                                            isOn -> "ON"
+                                            else -> "OFF"
+                                        },
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
+                                        color = accent
+                                    )
+                                }
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("V${index}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    name,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    "Virtual Pin V${index}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
-                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text("Switch", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    if (isOn) "Aktif" else "Standby",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = if (isOn) FontWeight.SemiBold else FontWeight.Normal
+                                    ),
+                                    color = if (isOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                                 Spacer(Modifier.weight(1f))
                                 Switch(
                                     checked = known && isOn,
