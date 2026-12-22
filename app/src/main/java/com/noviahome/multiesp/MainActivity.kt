@@ -293,16 +293,19 @@ fun NoviaApp() {
                                     powerEngine.updateRelay(device.id, relayIndex, relayNameForPower, parsed)
                                     if (previous != null && previous != parsed) {
                                         val relayName = device.relayNames.split(',').getOrNull(relayIndex)?.trim().orEmpty().ifBlank { "Relay ${relayIndex + 1}" }
-                                        eventDao.insert(
-                                            RelayEventEntity(
-                                                deviceId = device.id,
-                                                deviceName = device.name,
-                                                relayIndex = relayIndex,
-                                                relayName = relayName,
-                                                eventType = "STATE_CHANGE",
-                                                detail = if (parsed) "ON" else "OFF"
+                                        // A history-write failure must not cancel the monitoring coroutine.
+                                        runCatching {
+                                            eventDao.insert(
+                                                RelayEventEntity(
+                                                    deviceId = device.id,
+                                                    deviceName = device.name,
+                                                    relayIndex = relayIndex,
+                                                    relayName = relayName,
+                                                    eventType = "STATE_CHANGE",
+                                                    detail = if (parsed) "ON" else "OFF"
+                                                )
                                             )
-                                        )
+                                        }
                                     }
                                 }
                             }

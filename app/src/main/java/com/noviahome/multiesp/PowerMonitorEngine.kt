@@ -134,6 +134,7 @@ class PowerMonitorEngine(context: Context) {
 
     @Synchronized
     fun recentSessions(limit: Int = 20): List<PowerSession> {
+        if (limit <= 0) return emptyList()
         val array = runCatching { JSONArray(prefs.getString("history", "[]")) }.getOrElse { JSONArray() }
         val result = mutableListOf<PowerSession>()
         for (i in (array.length() - 1 downTo 0)) {

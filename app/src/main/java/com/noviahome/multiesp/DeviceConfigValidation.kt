@@ -22,8 +22,15 @@ object DeviceConfigValidation {
         return null
     }
 
-    fun relayPinNumber(pin: String): Int? =
-        virtualPinPattern.matchEntire(pin.trim())?.groupValues?.getOrNull(1)?.toIntOrNull()
+    fun relayPinNumber(pin: String): Int? {
+        val number = virtualPinPattern.matchEntire(pin.trim())
+            ?.groupValues
+            ?.getOrNull(1)
+            ?.toIntOrNull()
+            ?: return null
+        // Blynk Cloud virtual datastream pins are V0..V255.
+        return number.takeIf { it in 0..255 }
+    }
 
     fun isValidRelayPin(pin: String): Boolean = relayPinNumber(pin) != null
 
