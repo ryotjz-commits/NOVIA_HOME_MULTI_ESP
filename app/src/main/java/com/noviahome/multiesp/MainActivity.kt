@@ -691,7 +691,7 @@ fun NoviaApp() {
                     ScrollableTabRow(
                         selectedTabIndex = selectedDeviceIndex,
                         edgePadding = 16.dp,
-                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
+                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
                         contentColor = MaterialTheme.colorScheme.primary,
                         divider = {}
                     ) {
@@ -1771,65 +1771,45 @@ private fun DashboardSummaryHeader(
     activeRelays: Int,
     totalRelays: Int
 ) {
+    val cs = MaterialTheme.colorScheme
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shadowElevation = 1.dp
+        shape = RoundedCornerShape(28.dp),
+        color = cs.surface,
+        border = BorderStroke(1.dp, cs.outlineVariant),
+        shadowElevation = 2.dp
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.08f),
-                            Color.Transparent
-                        )
-                    )
-                )
-                 .padding(horizontal = 12.dp, vertical = 9.dp)
+                .background(Brush.linearGradient(listOf(cs.primary.copy(alpha = 0.20f), cs.secondary.copy(alpha = 0.09f), cs.surface)))
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        "Ringkasan Sistem",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                    )
-                    Text(
-                        "Kondisi perangkat dan relay saat ini",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier.size(46.dp).clip(RoundedCornerShape(15.dp))
+                        .background(cs.primary.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
+                ) { Icon(Icons.Default.Hub, contentDescription = null, tint = cs.primary, modifier = Modifier.size(25.dp)) }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("NOVIA HOME", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = 1.1.sp))
+                    Text("SMART LIVING • CONTROL CENTER", style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp), color = cs.onSurfaceVariant)
+                }
+                Surface(shape = CircleShape, color = cs.secondary.copy(alpha = 0.14f)) {
+                    Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(Modifier.size(7.dp).clip(CircleShape).background(cs.secondary))
+                        Text("LIVE", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = cs.secondary)
+                    }
                 }
             }
-
-            Spacer(Modifier.height(16.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                StatChipCard(
-                    modifier = Modifier.weight(1f),
-                    icon = Icons.Default.Router,
-                    label = "Online",
-                    value = "$onlineDevices/$totalDevices",
-                    accentColor = MaterialTheme.colorScheme.secondary
-                )
-                StatChipCard(
-                    modifier = Modifier.weight(1f),
-                    icon = Icons.Default.Bolt,
-                    label = "Relay Aktif",
-                    value = "$activeRelays/$totalRelays",
-                    accentColor = MaterialTheme.colorScheme.primary
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("Rumah dalam kendali.", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold))
+                Text("Pantau perangkat dan kelola seluruh relay dari satu tempat.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StatChipCard(Modifier.weight(1f), Icons.Default.Router, "Perangkat online", "$onlineDevices / $totalDevices", cs.primary)
+                StatChipCard(Modifier.weight(1f), Icons.Default.Bolt, "Relay menyala", "$activeRelays / $totalRelays", cs.secondary)
             }
         }
     }
@@ -2086,13 +2066,13 @@ private fun PremiumRelayDashboard(
                     val accent = if (isOn) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
                     Surface(
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(themeConfig.cardRadius.dp),
-                        color = if (isOn) MaterialTheme.colorScheme.secondary.copy(alpha = 0.09f) else MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape((themeConfig.cardRadius + 4).dp),
+                        color = if (isOn) MaterialTheme.colorScheme.secondary.copy(alpha = 0.11f) else MaterialTheme.colorScheme.surface,
                         border = BorderStroke(1.dp, if (isOn) MaterialTheme.colorScheme.secondary.copy(alpha = 0.42f) else MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 15.dp, vertical = 15.dp),
-                            verticalArrangement = Arrangement.spacedBy(13.dp)
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 17.dp),
+                            verticalArrangement = Arrangement.spacedBy(15.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                                 Box(
