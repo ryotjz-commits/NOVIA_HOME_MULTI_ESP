@@ -24,6 +24,16 @@ class DeviceCommunicationManager {
     suspend fun readRelay(device: EspDeviceEntity, relayIndex: Int): Result<String> =
         readLock(device.id).withLock { runCatching { adapterFor(device).read(relayIndex).getOrThrow() } }
 
+    /** Uses Blynk's hardware-presence endpoint; datastream reads are not proof of device presence. */
+    suspend fun isHardwareConnected(device: EspDeviceEntity): Result<Boolean> =
+        readLock(device.id).withLock {
+            runCatching {
+                val adapter = adapterFor(device) as? BlynkHttpAdapter
+                    ?: error("Pemeriksaan status perangkat memerlukan Blynk HTTPS API")
+                adapter.isHardwareConnected().getOrThrow()
+            }
+        }
+
     suspend fun writeAutomationPin(device: EspDeviceEntity, pinNumber: Int, value: String): Result<Unit> =
         commandLock(device.id).withLock {
             runCatching {

@@ -48,6 +48,33 @@ class BlynkHttpAdapter(private val config: DeviceConnectionConfig) : ProtocolAda
     }
 
 
+    /** Queries Blynk's authoritative hardware connection state (not datastream cache). */
+    suspend fun isHardwareConnected(): Result<Boolean> = withContext(Dispatchers.IO) {
+        runCatching {
+            val connection = (URL("${config.blynkServer.trimEnd('/')}/external/api/isHardwareConnected?token=${enc(config.blynkToken)}").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 4_500
+                readTimeout = 4_500
+                setRequestProperty("Accept", "text/plain, application/json")
+            }
+            try {
+                val code = connection.responseCode
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                val body = stream?.bufferedReader()?.use { it.readText() }?.trim().orEmpty()
+                if (code !in 200..299 || body.contains("\"error\"", ignoreCase = true)) {
+                    error("Blynk status API gagal ($code): ${body.take(180)}")
+                }
+                when (body.trim().lowercase()) {
+                    "true" -> true
+                    "false" -> false
+                    else -> error("Respons status Blynk tidak dikenal: ${body.take(100)}")
+                }
+            } finally {
+                connection.disconnect()
+            }
+        }
+    }
+
     /** Writes an automation command to a fixed N2 IOT virtual pin (V4..V23). */
     suspend fun writeAutomationPin(pinNumber: Int, value: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching<Unit> {
