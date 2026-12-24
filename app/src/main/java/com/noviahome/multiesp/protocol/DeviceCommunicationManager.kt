@@ -82,6 +82,32 @@ class DeviceCommunicationManager {
             }
         }
 
+    suspend fun writeSchedule(device: EspDeviceEntity, channel: Int, enabled: Boolean,
+                              onMinute: Int, offMinute: Int, localAddress: String = ""): Result<Unit> =
+        commandLock(device.id).withLock {
+            val cloud = runCatching {
+                require(channel in 0..3) { "Channel harus CH1–CH4" }
+                require(onMinute in 0..1439 && offMinute in 0..1439 && onMinute != offMinute) { "Jam jadwal belum valid" }
+                when (val adapter = adapterFor(device)) {
+                    is MqttBrokerAdapter -> adapter.writeSchedule(channel + 1, enabled, onMinute, offMinute).getOrThrow()
+                    is BlynkHttpAdapter -> {
+                        adapter.writeAutomationPin(8 + channel, onMinute.toString()).getOrThrow()
+                        adapter.writeAutomationPin(12 + channel, offMinute.toString()).getOrThrow()
+                        adapter.writeAutomationPin(16 + channel, if (enabled) "1" else "0").getOrThrow()
+                    }
+                    else -> error("Adapter tidak mendukung jadwal")
+                }
+            }
+            if (cloud.isSuccess || localAddress.isBlank() || device.protocol != com.noviahome.multiesp.MQTT_BROKER) cloud
+            else localFallback.schedule(localAddress, device.deviceId, channel, enabled, onMinute, offMinute)
+                .recoverCatching { localError ->
+                    throw IllegalStateException(
+                        "MQTT gagal (${cloud.exceptionOrNull()?.message ?: "tidak ada ACK"}); AP lokal gagal (${localError.message ?: "tidak ada respons"})",
+                        localError
+                    )
+                }
+        }
+
     suspend fun readAutomationPin(device: EspDeviceEntity, pinNumber: Int, localAddress: String = ""): Result<String> =
         readLock(device.id).withLock {
             val cloud = runCatching {

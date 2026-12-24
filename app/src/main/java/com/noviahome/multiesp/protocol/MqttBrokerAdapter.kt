@@ -139,6 +139,17 @@ class MqttBrokerAdapter(private val config: DeviceConnectionConfig) : ProtocolAd
         }
     }
 
+    suspend fun writeSchedule(channel: Int, enabled: Boolean, onMinute: Int, offMinute: Int): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(channel in 1..4) { "Channel MQTT N2 hanya CH1–CH4" }
+            require(onMinute in 0..1439 && offMinute in 0..1439 && onMinute != offMinute) { "Jam jadwal belum valid" }
+            command("schedule", JSONObject().put("channel", channel).put("enabled", enabled)
+                .put("onMinute", onMinute).put("offMinute", offMinute))
+            val state = automationState.getOrPut(channel) { JSONObject() }
+            state.put("scheduleEnabled", enabled).put("scheduleOn", onMinute).put("scheduleOff", offMinute)
+        }
+    }
+
     private fun publishSchedule(channel: Int, state: JSONObject) {
         val on = state.optInt("scheduleOn", 420)
         val off = state.optInt("scheduleOff", 1320)
