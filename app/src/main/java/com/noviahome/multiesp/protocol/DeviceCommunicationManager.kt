@@ -69,6 +69,20 @@ class DeviceCommunicationManager {
                 else {
                     val channel = when (pinNumber) { in 4..7 -> pinNumber - 4; in 8..11 -> pinNumber - 8; in 12..15 -> pinNumber - 12; in 16..19 -> pinNumber - 16; else -> -1 }
                     require(channel in 0..3) { "Virtual Pin otomatisasi tidak dikenal" }
+                    // A timer command may have reached the ESP32 even when its MQTT ACK was lost.
+                    // Verify the retained state before issuing a second timer over the AP path.
+                    if (pinNumber in 4..7 && !value.equals("CANCEL", true)) {
+                        val requested = value.split(',')
+                        val requestedTarget = requested.firstOrNull()?.trim()?.equals("ON", true) == true
+                        val cloudState = (adapterFor(device) as? MqttBrokerAdapter)
+                            ?.readAutomationPin(20 + channel)
+                            ?.getOrNull()
+                        val fields = cloudState?.split(',')
+                        val alreadyApplied = fields != null && fields.size >= 4 &&
+                            fields[1] == "1" && (fields[3] == "1") == requestedTarget &&
+                            (fields[2].toLongOrNull() ?: 0L) > 0L
+                        if (alreadyApplied) return@runCatching
+                    }
                     val local = when (pinNumber) {
                         in 4..7 -> if (value.equals("CANCEL", true)) localFallback.cancelTimer(localAddress, channel) else {
                             val p = value.split(','); require(p.size == 2); localFallback.timer(localAddress, channel, p[0].equals("ON", true), p[1].toLong())

@@ -166,9 +166,10 @@ class MqttBrokerAdapter(private val config: DeviceConnectionConfig) : ProtocolAd
             val s = automationState[ch] ?: error("Status otomatisasi belum diterima dari MQTT")
             val timer = s.optBoolean("timerActive")
             val remaining = s.optLong("remainingMs") / 1000L
-            // Keep the legacy screen's six-column representation. Target is not exposed by firmware state.
+            // Keep the legacy screen's six-column representation, restoring target from retained firmware state.
+            val target = if (s.has("timerTarget")) s.optBoolean("timerTarget") else (timerTargets[ch] == true)
             listOf(if (s.optBoolean("scheduleEnabled")) "1" else "0", if (timer) "1" else "0",
-                remaining.toString(), if (timerTargets[ch] == true) "1" else "0", s.optInt("scheduleOn", 420).toString(),
+                remaining.toString(), if (target) "1" else "0", s.optInt("scheduleOn", 420).toString(),
                 s.optInt("scheduleOff", 1320).toString()).joinToString(",")
         }
     }
@@ -210,7 +211,14 @@ class MqttBrokerAdapter(private val config: DeviceConnectionConfig) : ProtocolAd
                     for (i in 0 until channels.length()) {
                         val item = channels.optJSONObject(i) ?: continue
                         val channel = item.optInt("channel")
-                        if (channel in 1..4) automationState[channel] = item
+                        if (channel in 1..4) {
+                            automationState[channel] = item
+                            if (item.optBoolean("timerActive")) {
+                                timerTargets[channel] = item.optBoolean("timerTarget", false)
+                            } else {
+                                timerTargets.remove(channel)
+                            }
+                        }
                     }
                 }
                 topic == "$base/state/status" -> online = json.optBoolean("online", false)
