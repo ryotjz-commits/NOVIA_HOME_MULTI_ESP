@@ -35,3 +35,21 @@ The firmware state payload does not currently publish the timer target (ON/OFF) 
 
 ## Build status
 Source changes only. This workspace has no Gradle wrapper and no installed Gradle executable, so Android compilation has **not** been run here. Run `:app:assembleDebug` in Android Studio or your configured CI before installing on the phone.
+
+
+## Stage 1.1 diagnostic correction (2026-12-24)
+- When editing a legacy Blynk device and switching it to MQTT, do not reuse the old database defaults (1883/TLS off) or Blynk hostname. Default the EMQX Cloud form to the configured EMQX hostname, port 8883, TLS on.
+- Removed the 15-second retry gate that masked the first connection failure with the generic text `Broker belum tersedia`. The actual connection failure is now returned to the UI.
+- Added specific diagnostics for rejected username/password, broker ACL/authorization, unavailable broker, invalid client ID, and TCP/TLS connection failure.
+- Host normalization accepts a hostname pasted with `ssl://`, `mqtts://`, `tcp://`, or `mqtt://` prefixes.
+- This is a source correction; Android build and live broker connection still require GitHub Actions and on-device verification.
+
+
+## Stage 1.2 — AP local fallback correction
+
+- Removed the stale MQTT online/LWT state as a gate for local fallback. A router can disappear while the MQTT client still reports a cached connection/status.
+- If a relay command or MQTT ACK fails, the APK now attempts the ESP32 local AP HTTP endpoint directly.
+- Local relay-state reads and MQTT automation commands/reads also attempt local AP fallback after a cloud failure.
+- If both MQTT and AP fail for relay commands, the error now reports both causes.
+- Version: 2.3.2-mqtt-ap-fallback (versionCode 30).
+- Firmware endpoint contract checked against the Stage 1 firmware: POST `/api/relay?ch=0..3&state=0|1`; AP address defaults to `192.168.4.1`.
