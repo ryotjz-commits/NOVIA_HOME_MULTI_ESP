@@ -14,8 +14,8 @@ android {
         applicationId = "com.noviahome.multiesp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 33
-        versionName = "2.4.2-webview-gesture-fix"
+        versionCode = 34
+        versionName = "2.4.3-webview-fullscreen"
     }
 
     compileOptions {
