@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:background="@drawable/novia_widget_background"
+    android:orientation="vertical">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="10dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="N2 IOT CONTROL" android:textColor="#20D6C2" android:textStyle="bold" android:textSize="11sp" />
+                <TextView android:id="@+id/widget_device_name" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="N2 IOT" android:textColor="#F8FAFC" android:textStyle="bold" android:textSize="16sp" />
+                <TextView android:id="@+id/widget_connection" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Memuat status…" android:textColor="#A9BBCB" android:textSize="10sp" />
+            </LinearLayout>
+            <Button android:id="@+id/widget_refresh" android:layout_width="42dp" android:layout_height="38dp" android:minWidth="0dp" android:minHeight="0dp" android:text="↻" android:textSize="18sp" />
+            <Button android:id="@+id/widget_open_app" android:layout_width="58dp" android:layout_height="38dp" android:minWidth="0dp" android:minHeight="0dp" android:text="Buka" android:textSize="10sp" />
+        </LinearLayout>
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="8dp"
+        android:layout_marginTop="6dp"
+        android:background="#192638">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+            <TextView android:id="@+id/ch1_name" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Relay 1" android:textColor="#F1F5F9" android:textStyle="bold" android:textSize="13sp" />
+            <TextView android:id="@+id/ch1_state" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" android:textColor="#CBD5E1" android:textStyle="bold" android:textSize="13sp" android:paddingEnd="8dp" />
+            <Button android:id="@+id/ch1_on" android:layout_width="42dp" android:layout_height="34dp" android:minWidth="0dp" android:minHeight="0dp" android:padding="0dp" android:text="ON" android:textSize="10sp" />
+            <Button android:id="@+id/ch1_off" android:layout_width="42dp" android:layout_height="34dp" android:minWidth="0dp" android:minHeight="0dp" android:padding="0dp" android:text="OFF" android:textSize="10sp" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:layout_marginTop="4dp">
+            <TextView android:id="@+id/ch1_timer_status" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Timer mati" android:textColor="#A9BBCB" android:textSize="10sp" />
+            <Button android:id="@+id/ch1_timer_on" android:layout_width="48dp" android:layout_height="30dp" android:minWidth="0dp" android:minHeight="0dp" android:padding="0dp" android:text="ON 15m" android:textSize="8sp" />
+            <Button android:id="@+id/ch1_timer_off" android:layout_width="50dp" android:layout_height="30dp" android:minWidth="0dp" android:minHeight="0dp" android:padding="0dp" android:text="OFF 15m" android:textSize="8sp" />
+            <Button android:id="@+id/ch1_timer_cancel" android:layout_width="42dp" android:layout_height="30dp" android:minWidth="0dp" android:minHeight="0dp" android:padding="0dp" android:text="Batal" android:textSize="8sp" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:layout_marginTop="2dp">
+            <TextView android:id="@+id/ch1_schedule_status" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Jadwal OFF · 07:00–22:00" android:textColor="#A9BBCB" android:textSize="10sp" />
+            <Button android:id="@+id/ch1_schedule_toggle" android:layout_width="74dp" android:layout_height="30dp" android:minWidth="0dp" android:minHeight="0dp" android:padding="0dp" android:text="Jadwal" android:textSize="9sp" />
+        </LinearLayout>
+    </LinearLayout>
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="8dp"
+        android:layout_marginTop="6dp"
+        android:background="#192638">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+            <TextView android:id="@+id/ch2_name" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Relay 2" android:textColor="#F1F5F9" android:textStyle="bold" android:textSize="13sp" />
+            <TextView android:id="@+id/ch2_state" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" android:textColor="#CBD5E1" android:textStyle="bold" android:textSize="13sp" android:paddingEnd="8dp" />
+            <Button android:id="@+id/ch2_on" android:layout_width="42dp" android:layout_height="34dp" android:minWidth="0dp" android:minHeight="0dp" android:padding="0dp" android:text="ON" android:textSize="10sp" />
+            <Button android:id="@+id/ch2_off" android:layout_width="42dp" android:layout_height="34dp" android:minWidth="0dp" android:minHeight="0dp" android:padding="0dp" android:text="OFF" android:textSize="10sp" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:layout_marginTop="4dp">
+            <TextView android:id="@+id/ch2_timer_status" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Timer mati" android:textColor="#A9BBCB" android:textSize="10sp" />
+            <Button android:id="@+id/ch2_timer_on" android:layout_width="48dp" android:layout_height="30dp" android:minWidth="0dp" android:minHeight="0dp" android:padding="0dp" android:text="ON 15m" android:textSize="8sp" />
+            <Button android:id="@+id/ch2_timer_off" android:layout_width="50dp" android:layout_height="30dp" android:minWidth="0dp" android:minHeight="0dp" android:padding="0dp" android:text="OFF 15m" android:textSize="8sp" />
+            <Button android:id="@+id/ch2_timer_cancel" android:layout_width="42dp" android:layout_height="30dp" android:minWidth="0dp" android:minHeight="0dp" android:padding="0dp" android:text="Batal" android:textSize="8sp" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:layout_marginTop="2dp">
+            <TextView android:id="@+id/ch2_schedule_status" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Jadwal OFF · 07:00–22:00" android:textColor="#A9BBCB" android:textSize="10sp" />
+            <Button android:id="@+id/ch2_schedule_toggle" android:layout_width="74dp" android:layout_height="30dp" android:minWidth="0dp" android:minHeight="0dp" android:padding="0dp" android:text="Jadwal" android:textSize="9sp" />
+        </LinearLayout>
+    </LinearLayout>
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="8dp"
+        android:layout_marginTop="6dp"
+        android:background="#192638">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+            <TextView android:id="@+id/ch3_name" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Relay 3" android:textColor="#F1F5F9" android:textStyle="bold" android:textSize="13sp" />
+            <TextView android:id="@+id/ch3_state" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" android:textColor="#CBD5E1" android:textStyle="bold" android:textSize="13sp" android:paddingEnd="8dp" />
+            <Button android:id="@+id/ch3_on" android:layout_width="42dp" android:layout_height="34dp" android:minWidth="0dp" android:minHeight="0dp" android:padding="0dp" android:text="ON" android:textSize="10sp" />
+            <Button android:id="@+id/ch3_off" android:layout_width="42dp" android:layout_height="34dp" android:minWidth="0dp" android:minHeight="0dp" android:padding="0dp" android:text="OFF" android:textSize="10sp" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:layout_marginTop="4dp">
+            <TextView android:id="@+id/ch3_timer_status" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Timer mati" android:textColor="#A9BBCB" android:textSize="10sp" />
+            <Button android:id="@+id/ch3_timer_on" android:layout_width="48dp" android:layout_height="30dp" android:minWidth="0dp" android:minHeight="0dp" android:padding="0dp" android:text="ON 15m" android:textSize="8sp" />
+            <Button android:id="@+id/ch3_timer_off" android:layout_width="50dp" android:layout_height="30dp" android:minWidth="0dp" android:minHeight="0dp" android:padding="0dp" android:text="OFF 15m" android:textSize="8sp" />
+            <Button android:id="@+id/ch3_timer_cancel" android:layout_width="42dp" android:layout_height="30dp" android:minWidth="0dp" android:minHeight="0dp" android:padding="0dp" android:text="Batal" android:textSize="8sp" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:layout_marginTop="2dp">
+            <TextView android:id="@+id/ch3_schedule_status" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Jadwal OFF · 07:00–22:00" android:textColor="#A9BBCB" android:textSize="10sp" />
+            <Button android:id="@+id/ch3_schedule_toggle" android:layout_width="74dp" android:layout_height="30dp" android:minWidth="0dp" android:minHeight="0dp" android:padding="0dp" android:text="Jadwal" android:textSize="9sp" />
+        </LinearLayout>
+    </LinearLayout>
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="8dp"
+        android:layout_marginTop="6dp"
+        android:background="#192638">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+            <TextView android:id="@+id/ch4_name" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Relay 4" android:textColor="#F1F5F9" android:textStyle="bold" android:textSize="13sp" />
+            <TextView android:id="@+id/ch4_state" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" android:textColor="#CBD5E1" android:textStyle="bold" android:textSize="13sp" android:paddingEnd="8dp" />
+            <Button android:id="@+id/ch4_on" android:layout_width="42dp" android:layout_height="34dp" android:minWidth="0dp" android:minHeight="0dp" android:padding="0dp" android:text="ON" android:textSize="10sp" />
+            <Button android:id="@+id/ch4_off" android:layout_width="42dp" android:layout_height="34dp" android:minWidth="0dp" android:minHeight="0dp" android:padding="0dp" android:text="OFF" android:textSize="10sp" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:layout_marginTop="4dp">
+            <TextView android:id="@+id/ch4_timer_status" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Timer mati" android:textColor="#A9BBCB" android:textSize="10sp" />
+            <Button android:id="@+id/ch4_timer_on" android:layout_width="48dp" android:layout_height="30dp" android:minWidth="0dp" android:minHeight="0dp" android:padding="0dp" android:text="ON 15m" android:textSize="8sp" />
+            <Button android:id="@+id/ch4_timer_off" android:layout_width="50dp" android:layout_height="30dp" android:minWidth="0dp" android:minHeight="0dp" android:padding="0dp" android:text="OFF 15m" android:textSize="8sp" />
+            <Button android:id="@+id/ch4_timer_cancel" android:layout_width="42dp" android:layout_height="30dp" android:minWidth="0dp" android:minHeight="0dp" android:padding="0dp" android:text="Batal" android:textSize="8sp" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:layout_marginTop="2dp">
+            <TextView android:id="@+id/ch4_schedule_status" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Jadwal OFF · 07:00–22:00" android:textColor="#A9BBCB" android:textSize="10sp" />
+            <Button android:id="@+id/ch4_schedule_toggle" android:layout_width="74dp" android:layout_height="30dp" android:minWidth="0dp" android:minHeight="0dp" android:padding="0dp" android:text="Jadwal" android:textSize="9sp" />
+        </LinearLayout>
+    </LinearLayout>
+        <TextView android:id="@+id/widget_updated" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingTop="7dp" android:text="Menunggu pembaruan" android:textColor="#78909C" android:textSize="9sp" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Timer cepat: ON/OFF 15 menit · Jadwal: aktif/nonaktif. Ketuk Buka untuk mengubah durasi dan jam jadwal." android:textColor="#78909C" android:textSize="9sp" android:paddingTop="3dp" />
+    </LinearLayout>
+</LinearLayout>
