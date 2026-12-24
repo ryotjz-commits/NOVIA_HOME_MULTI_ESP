@@ -1,0 +1,182 @@
+package com.noviahome.multiesp.protocol
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.eclipse.paho.client.mqttv3.*
+import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence
+import org.json.JSONObject
+import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.ConcurrentHashMap
+
+/** MQTT adapter for the N2 firmware topic contract (PubSubClient QoS 0 + correlated ACK). */
+class MqttBrokerAdapter(private val config: DeviceConnectionConfig) : ProtocolAdapter, MqttCallbackExtended {
+    private var client: MqttClient? = null
+    private val relayState = ConcurrentHashMap<Int, Boolean>()
+    private val automationState = ConcurrentHashMap<Int, JSONObject>()
+    private val timerTargets = ConcurrentHashMap<Int, Boolean>()
+    private val pendingAcks = ConcurrentHashMap<String, CompletableFuture<JSONObject>>()
+    @Volatile private var online = false
+    private val base = config.mqttTopicPrefix.trim().trimEnd('/').ifBlank { "novia/${config.deviceId}" }
+    private val commandTopic get() = "$base/cmd"
+
+    override suspend fun connect(): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(config.deviceId.matches(Regex("^[a-z0-9-]{1,24}$"))) { "Device ID MQTT harus 1–24 karakter huruf kecil, angka, atau tanda hubung" }
+            require(config.mqttHost.isNotBlank() && !config.mqttHost.contains("/")) { "Isi host broker saja, tanpa skema atau path" }
+            require(config.mqttUsername.isNotBlank() && config.mqttPassword.isNotBlank()) { "Username/password MQTT belum diisi" }
+            require(config.mqttPort in 1..65535) { "Port MQTT tidak valid" }
+            val scheme = if (config.mqttTls) "ssl" else "tcp"
+            val uri = "$scheme://${config.mqttHost.trim()}:${config.mqttPort}"
+            val id = config.mqttClientId.ifBlank { "novia-app-${config.deviceId}-${UUID.randomUUID().toString().take(8)}" }
+            val mqtt = MqttClient(uri, id, MemoryPersistence())
+            mqtt.setCallback(this@MqttBrokerAdapter)
+            client = mqtt
+            val options = MqttConnectOptions().apply {
+                userName = config.mqttUsername
+                password = config.mqttPassword.toCharArray()
+                isCleanSession = true
+                connectionTimeout = 4
+                keepAliveInterval = 30
+                isAutomaticReconnect = true
+                if (config.mqttTls) socketFactory = javax.net.ssl.SSLSocketFactory.getDefault()
+            }
+            mqtt.connect(options)
+            mqtt.subscribe("$base/state/#", 0)
+        }
+    }
+
+    override suspend fun publish(relayIndex: Int, value: Boolean): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(relayIndex in 0..3) { "Channel MQTT N2 hanya CH1–CH4" }
+            val payload = JSONObject().put("channel", relayIndex + 1).put("state", if (value) 1 else 0)
+            command("relay", payload)
+            relayState[relayIndex] = value
+        }
+    }
+
+    override suspend fun read(relayIndex: Int): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(relayIndex in 0..3) { "Channel MQTT N2 hanya CH1–CH4" }
+            val value = relayState[relayIndex] ?: run {
+                // Retained relay state is normally delivered immediately after subscription.
+                Thread.sleep(350)
+                relayState[relayIndex] ?: error("Status CH${relayIndex + 1} belum diterima dari MQTT")
+            }
+            if (value) "1" else "0"
+        }
+    }
+
+    suspend fun writeAutomationPin(pin: Int, value: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            when (pin) {
+                in 4..7 -> {
+                    val channel = pin - 3
+                    if (value.equals("CANCEL", true)) {
+                        command("timer", JSONObject().put("channel", channel).put("action", "cancel"))
+                    } else {
+                        val parts = value.split(',')
+                        require(parts.size == 2) { "Format timer tidak valid" }
+                        val target = parts[0].trim().equals("ON", true)
+                        val minutes = parts[1].trim().toLongOrNull() ?: 0L
+                        require(minutes in 1..10080) { "Durasi timer harus 1–10080 menit" }
+                        command("timer", JSONObject().put("channel", channel).put("action", "start")
+                            .put("target", target).put("durationMs", minutes * 60_000L))
+                        timerTargets[channel] = target
+                    }
+                }
+                in 8..11 -> {
+                    val ch = pin - 7; val state = automationState.getOrPut(ch) { JSONObject() }
+                    state.put("scheduleOn", value.toInt()); publishSchedule(ch, state)
+                }
+                in 12..15 -> {
+                    val ch = pin - 11; val state = automationState.getOrPut(ch) { JSONObject() }
+                    state.put("scheduleOff", value.toInt()); publishSchedule(ch, state)
+                }
+                in 16..19 -> {
+                    val ch = pin - 15; val state = automationState.getOrPut(ch) { JSONObject() }
+                    state.put("scheduleEnabled", value == "1"); publishSchedule(ch, state)
+                }
+                else -> error("Virtual Pin otomatisasi tidak didukung: V$pin")
+            }
+        }
+    }
+
+    private fun publishSchedule(channel: Int, state: JSONObject) {
+        val on = state.optInt("scheduleOn", 420)
+        val off = state.optInt("scheduleOff", 1320)
+        val enabled = state.optBoolean("scheduleEnabled", false)
+        require(on in 0..1439 && off in 0..1439 && on != off) { "Jam jadwal belum valid" }
+        command("schedule", JSONObject().put("channel", channel).put("enabled", enabled)
+            .put("onMinute", on).put("offMinute", off))
+    }
+
+    suspend fun readAutomationPin(pin: Int): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val ch = when (pin) { in 20..23 -> pin - 19; else -> error("Virtual Pin status tidak valid") }
+            val s = automationState[ch] ?: error("Status otomatisasi belum diterima dari MQTT")
+            val timer = s.optBoolean("timerActive")
+            val remaining = s.optLong("remainingMs") / 1000L
+            // Keep the legacy screen's six-column representation. Target is not exposed by firmware state.
+            listOf(if (s.optBoolean("scheduleEnabled")) "1" else "0", if (timer) "1" else "0",
+                remaining.toString(), if (timerTargets[ch] == true) "1" else "0", s.optInt("scheduleOn", 420).toString(),
+                s.optInt("scheduleOff", 1320).toString()).joinToString(",")
+        }
+    }
+
+    /** True only when broker transport is up and retained firmware status says the ESP32 is online. */
+    fun isDeviceOnlineNow(): Boolean = client?.isConnected == true && online
+
+    suspend fun isHardwareConnected(): Result<Boolean> = withContext(Dispatchers.IO) {
+        runCatching { isDeviceOnlineNow() }
+    }
+
+    private fun command(action: String, body: JSONObject) {
+        val mqtt = client ?: error("MQTT belum terhubung")
+        if (!mqtt.isConnected) error("Koneksi MQTT terputus")
+        val requestId = UUID.randomUUID().toString()
+        body.put("requestId", requestId)
+        val future = CompletableFuture<JSONObject>()
+        pendingAcks[requestId] = future
+        try {
+            mqtt.publish("$commandTopic/$action", MqttMessage(body.toString().toByteArray()).apply { qos = 0; isRetained = false })
+            val ack = future.get(6, TimeUnit.SECONDS)
+            if (!ack.optBoolean("ok", false)) error(ack.optString("message", "Perintah MQTT ditolak"))
+        } finally { pendingAcks.remove(requestId) }
+    }
+
+    override fun messageArrived(topic: String?, message: MqttMessage?) {
+        if (topic == null || message == null) return
+        runCatching {
+            val json = JSONObject(String(message.payload, Charsets.UTF_8))
+            when {
+                topic == "$base/state/ack" -> json.optString("requestId").takeIf { it.isNotBlank() }?.let { pendingAcks[it]?.complete(json) }
+                topic == "$base/state/relay" -> for (i in 0..3) {
+                    val raw = json.opt("ch${i + 1}")
+                    if (raw is Number) relayState[i] = raw.toInt() != 0
+                    if (raw is Boolean) relayState[i] = raw
+                }
+                topic == "$base/state/automation" -> {
+                    val channels = json.optJSONArray("channels") ?: return
+                    for (i in 0 until channels.length()) {
+                        val item = channels.optJSONObject(i) ?: continue
+                        val channel = item.optInt("channel")
+                        if (channel in 1..4) automationState[channel] = item
+                    }
+                }
+                topic == "$base/state/status" -> online = json.optBoolean("online", false)
+            }
+        }
+    }
+
+    override fun connectionLost(cause: Throwable?) { online = false }
+    override fun connectComplete(reconnect: Boolean, serverURI: String?) {
+        if (reconnect) runCatching { client?.subscribe("$base/state/#", 0) }
+    }
+    override fun deliveryComplete(token: IMqttDeliveryToken?) = Unit
+    override suspend fun disconnect() = withContext(Dispatchers.IO) {
+        runCatching { client?.disconnect() }; runCatching { client?.close() }
+        client = null; online = false
+    }
+}

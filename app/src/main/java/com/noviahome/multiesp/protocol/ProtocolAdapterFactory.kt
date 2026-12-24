@@ -7,11 +7,7 @@ import com.noviahome.multiesp.MQTT_BROKER
 import com.noviahome.multiesp.EspDeviceEntity
 import com.noviahome.multiesp.SecureStorage
 
-/**
- * All APK traffic is routed through the Blynk Cloud HTTPS Device API.
- * Legacy MQTT protocol identifiers remain accepted so existing Room rows
- * can still be opened and migrated without changing the database schema.
- */
+/** Selects MQTT for the migrated N2 firmware and preserves Blynk HTTPS for legacy records. */
 object ProtocolAdapterFactory {
     fun create(device: EspDeviceEntity): ProtocolAdapter {
         require(device.protocol in setOf(BLYNK, BLYNK_MQTT, BLYNK_MQTT_CONVERTER, MQTT_BROKER)) {
@@ -40,6 +36,24 @@ object ProtocolAdapterFactory {
             it.equals("blynk.cloud", ignoreCase = true) ||
                 it.endsWith(".blynk.cloud", ignoreCase = true)
         } ?: "blynk.cloud"
+
+        if (device.protocol == MQTT_BROKER) {
+            val password = runCatching { SecureStorage.decrypt(device.mqttPasswordEncrypted) }.getOrDefault("")
+            val topicPrefix = "novia/${device.deviceId}"
+            val mqttConfig = DeviceConnectionConfig(
+                deviceId = device.deviceId,
+                protocol = MQTT_BROKER,
+                relayMappings = relayMappings,
+                mqttHost = device.mqttHost,
+                mqttPort = device.mqttPort,
+                mqttUsername = device.mqttUsername,
+                mqttPassword = password,
+                mqttClientId = device.mqttClientId,
+                mqttTls = device.mqttTls,
+                mqttTopicPrefix = topicPrefix
+            )
+            return MqttBrokerAdapter(mqttConfig)
+        }
 
         val config = DeviceConnectionConfig(
             deviceId = device.deviceId,

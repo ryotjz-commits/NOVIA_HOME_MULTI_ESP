@@ -1,6 +1,6 @@
 package com.noviahome.multiesp.protocol
 
-/** Minimal adapter contract: the APK communicates with Blynk using HTTPS only. */
+/** Protocol-neutral adapter contract for MQTT and legacy Blynk transports. */
 interface ProtocolAdapter {
     suspend fun connect(): Result<Unit>
     suspend fun publish(relayIndex: Int, value: Boolean): Result<Unit>
@@ -18,5 +18,12 @@ data class DeviceConnectionConfig(
     val protocol: String,
     val relayMappings: List<RelayMapping>,
     val blynkToken: String = "",
-    val blynkServer: String = "https://blynk.cloud"
+    val blynkServer: String = "https://blynk.cloud",
+    val mqttHost: String = "",
+    val mqttPort: Int = 8883,
+    val mqttUsername: String = "",
+    val mqttPassword: String = "",
+    val mqttClientId: String = "",
+    val mqttTls: Boolean = true,
+    val mqttTopicPrefix: String = ""
 )
