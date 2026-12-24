@@ -147,6 +147,7 @@ class MqttBrokerAdapter(private val config: DeviceConnectionConfig) : ProtocolAd
                 .put("onMinute", onMinute).put("offMinute", offMinute))
             val state = automationState.getOrPut(channel) { JSONObject() }
             state.put("scheduleEnabled", enabled).put("scheduleOn", onMinute).put("scheduleOff", offMinute)
+            Unit
         }
     }
 
