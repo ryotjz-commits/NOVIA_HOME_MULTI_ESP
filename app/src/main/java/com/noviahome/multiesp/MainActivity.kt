@@ -429,7 +429,10 @@ fun NoviaApp() {
         CompositionLocalProvider(LocalNoviaThemeConfig provides themeConfig) {
         ModalNavigationDrawer(
             drawerState = drawerState,
-            gesturesEnabled = true,
+            // WebView needs horizontal/edge gestures for its own page interactions.
+            // Disable swipe-to-open drawer while local dashboard is active;
+            // the menu button remains available for intentional access.
+            gesturesEnabled = !localModeOpen,
             drawerContent = {
                 ModalDrawerSheet(
                     modifier = Modifier.width(292.dp),
