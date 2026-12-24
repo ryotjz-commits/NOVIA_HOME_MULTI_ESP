@@ -1096,61 +1096,168 @@ fun NoviaApp() {
 }
 
 @Composable
-private fun LocalWebViewScreen(ipAddress: String, refreshKey: Int, modifier: Modifier = Modifier, onEditAddress: () -> Unit) {
-    val context = LocalContext.current
+private fun LocalWebViewScreen(
+    ipAddress: String,
+    refreshKey: Int,
+    modifier: Modifier = Modifier,
+    onEditAddress: () -> Unit
+) {
     val host = ipAddress.substringBefore(':')
     val port = ipAddress.substringAfter(':', "80")
     val targetUrl = "http://$host" + if (port == "80") "" else ":$port"
-    var pageError by remember(ipAddress, refreshKey) { mutableStateOf<String?>(null) }
-    var loading by remember(ipAddress, refreshKey) { mutableStateOf(true) }
+
+    var webView by remember { mutableStateOf<WebView?>(null) }
+    var pageError by remember(ipAddress) { mutableStateOf<String?>(null) }
+    var loading by remember(ipAddress) { mutableStateOf(true) }
+    var canGoBack by remember { mutableStateOf(false) }
+    var retryToken by remember { mutableIntStateOf(0) }
+
+    // Back navigates inside the ESP32 dashboard first. The parent handler
+    // closes local mode only when the WebView has no page history left.
+    BackHandler(enabled = canGoBack) {
+        webView?.let { view ->
+            if (view.canGoBack()) view.goBack() else canGoBack = false
+        }
+    }
+
+    val activeWebView = webView
+    DisposableEffect(activeWebView) {
+        onDispose {
+            activeWebView?.apply {
+                stopLoading()
+                webChromeClient = null
+                webViewClient = WebViewClient()
+                (parent as? android.view.ViewGroup)?.removeView(this)
+                destroy()
+            }
+        }
+    }
 
     Column(modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             Column(Modifier.weight(1f)) {
-                Text("Koneksi Lokal", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text("Dashboard ESP32 Lokal", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Text(targetUrl, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    when {
+                        loading -> "Menghubungkan…"
+                        pageError != null -> "Tidak terhubung"
+                        else -> "Mode lokal aktif"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = when {
+                        loading -> MaterialTheme.colorScheme.tertiary
+                        pageError != null -> MaterialTheme.colorScheme.error
+                        else -> MaterialTheme.colorScheme.primary
+                    }
+                )
             }
+            TextButton(onClick = { pageError = null; loading = true; retryToken++ }) { Text("Refresh") }
             OutlinedButton(onClick = onEditAddress) { Text("Ubah IP") }
         }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (pageError != null) {
-            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Dashboard ESP32 belum dapat dibuka", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(pageError.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("Pastikan HP terhubung ke Wi-Fi ESP32/router yang sama dan alamat IP benar.", style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        key(ipAddress, refreshKey) {
-            AndroidView(modifier = Modifier.fillMaxSize(), factory = {
-                WebView(context).apply {
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.loadsImagesAutomatically = true
-                    settings.allowFileAccess = false
-                    settings.allowContentAccess = false
-                    settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                    settings.javaScriptCanOpenWindowsAutomatically = false
-                    webViewClient = object : WebViewClient() {
-                        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                            val uri = request.url
-                            return !(uri.scheme == "http" && uri.host == host)
-                        }
-                        override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
-                            loading = true
-                            pageError = null
-                        }
-                        override fun onPageFinished(view: WebView, url: String?) { loading = false }
-                        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                            if (request.isForMainFrame) {
+
+        Box(Modifier.fillMaxSize()) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { viewContext ->
+                    WebView(viewContext).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.loadsImagesAutomatically = true
+                        settings.allowFileAccess = false
+                        settings.allowContentAccess = false
+                        settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                        settings.javaScriptCanOpenWindowsAutomatically = false
+                        settings.setSupportMultipleWindows(false)
+                        settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                                val uri = request.url
+                                // Keep navigation inside the configured ESP32 host.
+                                return !(uri.scheme == "http" && uri.host == host && (uri.port == -1 || uri.port == port.toIntOrNull()))
+                            }
+
+                            override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                                loading = true
+                                pageError = null
+                                canGoBack = view.canGoBack()
+                            }
+
+                            override fun onPageFinished(view: WebView, url: String?) {
                                 loading = false
-                                pageError = "Tidak dapat terhubung ke $targetUrl (${error.description})."
+                                canGoBack = view.canGoBack()
+                            }
+
+                            override fun onReceivedError(
+                                view: WebView,
+                                request: WebResourceRequest,
+                                error: WebResourceError
+                            ) {
+                                if (request.isForMainFrame) {
+                                    loading = false
+                                    pageError = "Tidak dapat terhubung ke $targetUrl (${error.description})."
+                                    canGoBack = view.canGoBack()
+                                }
+                            }
+
+                            override fun onReceivedHttpError(
+                                view: WebView,
+                                request: WebResourceRequest,
+                                errorResponse: android.webkit.WebResourceResponse
+                            ) {
+                                if (request.isForMainFrame) {
+                                    loading = false
+                                    pageError = "ESP32 mengirim respons HTTP ${errorResponse.statusCode}. Periksa layanan dashboard pada firmware."
+                                }
                             }
                         }
+                        webView = this
+                        tag = "$targetUrl|$refreshKey|$retryToken"
+                        loadUrl(targetUrl)
                     }
-                    loadUrl(targetUrl)
+                },
+                update = { view ->
+                    val requestKey = "$targetUrl|$refreshKey|$retryToken"
+                    if (view.tag != requestKey) {
+                        view.tag = requestKey
+                        loading = true
+                        pageError = null
+                        view.loadUrl(targetUrl)
+                    }
                 }
-            })
+            )
+
+            if (pageError != null) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f)
+                ) {
+                    Column(
+                        Modifier.fillMaxSize().padding(24.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(Icons.Default.WifiOff, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(42.dp))
+                        Spacer(Modifier.height(12.dp))
+                        Text("Dashboard ESP32 belum dapat dibuka", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(6.dp))
+                        Text(pageError.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(8.dp))
+                        Text("Pastikan HP dan ESP32 berada pada jaringan Wi-Fi yang sama dan alamat IP benar.", style = MaterialTheme.typography.bodySmall)
+                        Spacer(Modifier.height(16.dp))
+                        Button(onClick = {
+                            pageError = null
+                            loading = true
+                            webView?.reload() ?: run { retryToken++ }
+                        }) { Text("Coba Lagi") }
+                    }
+                }
+            }
         }
     }
 }
