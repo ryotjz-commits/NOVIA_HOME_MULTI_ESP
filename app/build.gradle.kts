@@ -14,8 +14,8 @@ android {
         applicationId = "com.noviahome.multiesp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 31
-        versionName = "2.4.0-home-widget"
+        versionCode = 32
+        versionName = "2.4.1-webview-local"
     }
 
     compileOptions {
