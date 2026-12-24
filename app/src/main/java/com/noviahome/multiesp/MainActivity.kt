@@ -555,7 +555,7 @@ fun NoviaApp() {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
-                Surface(
+                if (!localModeOpen) Surface(
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
                     shadowElevation = 2.dp
                 ) {
@@ -569,12 +569,7 @@ fun NoviaApp() {
                             containerColor = Color.Transparent
                         ),
                         title = {
-                            if (localModeOpen) {
-                                Column {
-                                    Text("Mode Offline / Lokal", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-                                    Text("Dashboard ESP32 • $localIp", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            } else Row(
+                            Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
@@ -618,20 +613,11 @@ fun NoviaApp() {
                             }
                         },
                         actions = {
-                            if (localModeOpen) {
-                                FilledTonalIconButton(onClick = { localRefreshKey++ }, shape = RoundedCornerShape(12.dp)) {
-                                    Icon(Icons.Default.Refresh, contentDescription = "Muat ulang dashboard lokal")
-                                }
-                                Spacer(Modifier.width(8.dp))
-                            } else {
                             FilledTonalIconButton(
                                 onClick = { showHistory = true },
                                 shape = RoundedCornerShape(12.dp)
                             ) {
-                                Icon(
-                                    Icons.Default.History,
-                                    contentDescription = "Riwayat aktivitas"
-                                )
+                                Icon(Icons.Default.History, contentDescription = "Riwayat aktivitas")
                             }
                             Spacer(Modifier.width(4.dp))
                             FilledTonalIconButton(
@@ -641,7 +627,6 @@ fun NoviaApp() {
                                 Icon(Icons.Default.Settings, contentDescription = "Pengaturan aplikasi")
                             }
                             Spacer(Modifier.width(8.dp))
-                            }
                         }
                     )
                 }
@@ -688,7 +673,7 @@ fun NoviaApp() {
             }
         ) { padding ->
             if (localModeOpen) {
-                LocalWebViewScreen(localIp, localRefreshKey, Modifier.fillMaxSize().padding(padding)) { localIpDialog = true }
+                LocalWebViewScreen(localIp, localRefreshKey, Modifier.fillMaxSize()) { localIpDialog = true }
             } else Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1136,35 +1121,7 @@ private fun LocalWebViewScreen(
         }
     }
 
-    Column(modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Dashboard ESP32 Lokal", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                Text(targetUrl, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    when {
-                        loading -> "Menghubungkan…"
-                        pageError != null -> "Tidak terhubung"
-                        else -> "Mode lokal aktif"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = when {
-                        loading -> MaterialTheme.colorScheme.tertiary
-                        pageError != null -> MaterialTheme.colorScheme.error
-                        else -> MaterialTheme.colorScheme.primary
-                    }
-                )
-            }
-            TextButton(onClick = { pageError = null; loading = true; retryToken++ }) { Text("Refresh") }
-            OutlinedButton(onClick = onEditAddress) { Text("Ubah IP") }
-        }
-        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-
-        Box(Modifier.fillMaxSize()) {
+    Box(modifier.fillMaxSize()) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { viewContext ->
@@ -1262,7 +1219,6 @@ private fun LocalWebViewScreen(
                 }
             }
         }
-    }
 }
 
 @Composable
