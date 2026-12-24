@@ -71,12 +71,11 @@ class MqttBrokerAdapter(private val config: DeviceConnectionConfig) : ProtocolAd
         val chain = generateSequence(error) { it.cause }.toList()
         val paho = chain.filterIsInstance<MqttException>().firstOrNull()
         val root = chain.lastOrNull()
-        return when (paho?.reasonCode) {
+        return when (paho?.reasonCode?.toShort()) {
             MqttException.REASON_CODE_FAILED_AUTHENTICATION -> "Autentikasi ditolak broker (username/password salah)"
             MqttException.REASON_CODE_NOT_AUTHORIZED -> "Broker menolak izin akun atau ACL topic MQTT"
             MqttException.REASON_CODE_BROKER_UNAVAILABLE -> "Broker tidak tersedia; periksa host, port, dan koneksi internet"
             MqttException.REASON_CODE_INVALID_CLIENT_ID -> "Client ID MQTT ditolak broker; kosongkan Client ID agar dibuat otomatis"
-            MqttException.REASON_CODE_CONNECT_FAILED -> "Gagal membuka koneksi TCP/TLS ke broker; periksa internet, host, port 8883, dan TLS"
             else -> root?.message?.takeIf { it.isNotBlank() }
                 ?: paho?.message?.takeIf { it.isNotBlank() }
                 ?: error.message?.takeIf { it.isNotBlank() }
