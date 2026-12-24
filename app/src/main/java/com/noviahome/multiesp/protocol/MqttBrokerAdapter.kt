@@ -22,28 +22,65 @@ class MqttBrokerAdapter(private val config: DeviceConnectionConfig) : ProtocolAd
     private val commandTopic get() = "$base/cmd"
 
     override suspend fun connect(): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
-            require(config.deviceId.matches(Regex("^[a-z0-9-]{1,24}$"))) { "Device ID MQTT harus 1–24 karakter huruf kecil, angka, atau tanda hubung" }
-            require(config.mqttHost.isNotBlank() && !config.mqttHost.contains("/")) { "Isi host broker saja, tanpa skema atau path" }
-            require(config.mqttUsername.isNotBlank() && config.mqttPassword.isNotBlank()) { "Username/password MQTT belum diisi" }
+        try {
+            require(config.deviceId.matches(Regex("^[a-z0-9-]{1,24}$"))) {
+                "MQTT Device ID harus sama dengan mqtt_device firmware (1–24 huruf kecil/angka/tanda hubung)"
+            }
+            val host = config.mqttHost.trim()
+                .removePrefix("ssl://").removePrefix("mqtts://")
+                .removePrefix("tcp://").removePrefix("mqtt://")
+                .trim().trimEnd('/')
+            require(host.isNotBlank() && !host.contains('/') && !host.contains(':')) {
+                "Host broker harus hostname saja, tanpa ssl://, port, atau path"
+            }
+            require(config.mqttUsername.isNotBlank()) { "Username MQTT belum diisi" }
+            require(config.mqttPassword.isNotBlank()) { "Password MQTT belum diisi atau gagal dibuka dari penyimpanan aman" }
             require(config.mqttPort in 1..65535) { "Port MQTT tidak valid" }
+            require(!config.mqttTls || config.mqttPort == 8883 || config.mqttPort == 8884) {
+                "EMQX Cloud TLS biasanya menggunakan port 8883; periksa port broker"
+            }
             val scheme = if (config.mqttTls) "ssl" else "tcp"
-            val uri = "$scheme://${config.mqttHost.trim()}:${config.mqttPort}"
-            val id = config.mqttClientId.ifBlank { "novia-app-${config.deviceId}-${UUID.randomUUID().toString().take(8)}" }
+            val uri = "$scheme://$host:${config.mqttPort}"
+            val id = config.mqttClientId.trim().ifBlank {
+                "novia-app-${config.deviceId}-${UUID.randomUUID().toString().take(8)}"
+            }
             val mqtt = MqttClient(uri, id, MemoryPersistence())
             mqtt.setCallback(this@MqttBrokerAdapter)
             client = mqtt
             val options = MqttConnectOptions().apply {
-                userName = config.mqttUsername
+                userName = config.mqttUsername.trim()
                 password = config.mqttPassword.toCharArray()
                 isCleanSession = true
-                connectionTimeout = 4
+                connectionTimeout = 10
                 keepAliveInterval = 30
                 isAutomaticReconnect = true
                 if (config.mqttTls) socketFactory = javax.net.ssl.SSLSocketFactory.getDefault()
             }
             mqtt.connect(options)
             mqtt.subscribe("$base/state/#", 0)
+            Result.success(Unit)
+        } catch (t: Throwable) {
+            client?.let { runCatching { if (it.isConnected) it.disconnect(); it.close() } }
+            client = null
+            online = false
+            Result.failure(IllegalStateException(explainConnectFailure(t), t))
+        }
+    }
+
+    private fun explainConnectFailure(error: Throwable): String {
+        val chain = generateSequence(error) { it.cause }.toList()
+        val paho = chain.filterIsInstance<MqttException>().firstOrNull()
+        val root = chain.lastOrNull()
+        return when (paho?.reasonCode) {
+            MqttException.REASON_CODE_FAILED_AUTHENTICATION -> "Autentikasi ditolak broker (username/password salah)"
+            MqttException.REASON_CODE_NOT_AUTHORIZED -> "Broker menolak izin akun atau ACL topic MQTT"
+            MqttException.REASON_CODE_BROKER_UNAVAILABLE -> "Broker tidak tersedia; periksa host, port, dan koneksi internet"
+            MqttException.REASON_CODE_INVALID_CLIENT_ID -> "Client ID MQTT ditolak broker; kosongkan Client ID agar dibuat otomatis"
+            MqttException.REASON_CODE_CONNECT_FAILED -> "Gagal membuka koneksi TCP/TLS ke broker; periksa internet, host, port 8883, dan TLS"
+            else -> root?.message?.takeIf { it.isNotBlank() }
+                ?: paho?.message?.takeIf { it.isNotBlank() }
+                ?: error.message?.takeIf { it.isNotBlank() }
+                ?: error.javaClass.simpleName
         }
     }
 

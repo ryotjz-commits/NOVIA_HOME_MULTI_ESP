@@ -11,7 +11,6 @@ class DeviceCommunicationManager {
     private data class Session(val device: EspDeviceEntity, val adapter: ProtocolAdapter)
     private val sessions = ConcurrentHashMap<Long, Session>()
     private val localFallback = LocalEspCommandClient()
-    private val retryAfter = ConcurrentHashMap<Long, Long>()
     private val sessionLocks = ConcurrentHashMap<Long, Mutex>()
     private val commandLocks = ConcurrentHashMap<Long, Mutex>()
     private val readLocks = ConcurrentHashMap<Long, Mutex>()
@@ -22,16 +21,22 @@ class DeviceCommunicationManager {
     suspend fun setRelay(device: EspDeviceEntity, relayIndex: Int, value: Boolean, localAddress: String = ""): Result<Unit> =
         commandLock(device.id).withLock {
             val cloud = runCatching { adapterFor(device).publish(relayIndex, value).getOrThrow() }
-            val transportStillConnected = (sessions[device.id]?.adapter as? MqttBrokerAdapter)?.isDeviceOnlineNow() == true
-            if (cloud.isSuccess || localAddress.isBlank() || transportStillConnected) cloud
-            else localFallback.relay(localAddress, relayIndex, value).recoverCatching { throw cloud.exceptionOrNull() ?: it }
+            // Do not trust a cached MQTT online/LWT flag to decide local fallback.
+            // A router can disappear while Paho still reports a stale connection.
+            // If the MQTT command/ACK failed, try the ESP32 AP directly.
+            if (cloud.isSuccess || localAddress.isBlank()) cloud
+            else localFallback.relay(localAddress, relayIndex, value).recoverCatching { localError ->
+                throw IllegalStateException(
+                    "MQTT gagal (${cloud.exceptionOrNull()?.message ?: "tidak ada ACK"}); AP lokal gagal (${localError.message ?: "tidak ada respons"})",
+                    localError
+                )
+            }
         }
 
     suspend fun readRelay(device: EspDeviceEntity, relayIndex: Int, localAddress: String = ""): Result<String> =
         readLock(device.id).withLock {
             val cloud = runCatching { adapterFor(device).read(relayIndex).getOrThrow() }
-            val transportStillConnected = (sessions[device.id]?.adapter as? MqttBrokerAdapter)?.isDeviceOnlineNow() == true
-            if (cloud.isSuccess || localAddress.isBlank() || transportStillConnected) cloud
+            if (cloud.isSuccess || localAddress.isBlank()) cloud
             else localFallback.readRelayStates(localAddress).mapCatching { states ->
                 val value = states.getOrNull(relayIndex) ?: error("Status relay lokal tidak tersedia")
                 if (value) "1" else "0"
@@ -60,8 +65,7 @@ class DeviceCommunicationManager {
                         else -> error("Adapter tidak mendukung timer/jadwal")
                     }
                 }
-                val transportStillConnected = (sessions[device.id]?.adapter as? MqttBrokerAdapter)?.isDeviceOnlineNow() == true
-                if (cloud.isSuccess || localAddress.isBlank() || device.protocol != com.noviahome.multiesp.MQTT_BROKER || transportStillConnected) cloud.getOrThrow()
+                if (cloud.isSuccess || localAddress.isBlank() || device.protocol != com.noviahome.multiesp.MQTT_BROKER) cloud.getOrThrow()
                 else {
                     val channel = when (pinNumber) { in 4..7 -> pinNumber - 4; in 8..11 -> pinNumber - 8; in 12..15 -> pinNumber - 12; in 16..19 -> pinNumber - 16; else -> -1 }
                     require(channel in 0..3) { "Virtual Pin otomatisasi tidak dikenal" }
@@ -87,8 +91,7 @@ class DeviceCommunicationManager {
                     else -> error("Adapter tidak mendukung pembacaan otomatisasi")
                 }
             }
-            val transportStillConnected = (sessions[device.id]?.adapter as? MqttBrokerAdapter)?.isDeviceOnlineNow() == true
-            if (cloud.isSuccess || localAddress.isBlank() || transportStillConnected || device.protocol != com.noviahome.multiesp.MQTT_BROKER) cloud
+            if (cloud.isSuccess || localAddress.isBlank() || device.protocol != com.noviahome.multiesp.MQTT_BROKER) cloud
             else localFallback.readAutomation(localAddress, pinNumber - 20).recoverCatching { throw cloud.exceptionOrNull() ?: it }
         }
 
@@ -99,16 +102,16 @@ class DeviceCommunicationManager {
             sessions.remove(device.id, current)
             runCatching { current.adapter.disconnect() }
         }
-        val retryAt = retryAfter[device.id] ?: 0L
-        if (System.currentTimeMillis() < retryAt) error("Broker belum tersedia; mencoba ulang otomatis sebentar lagi")
         val adapter = ProtocolAdapterFactory.create(device)
         try {
-            adapter.connect().getOrThrow()
-            retryAfter.remove(device.id)
+            adapter.connect().getOrElse { cause ->
+                val detail = cause.message?.takeIf { it.isNotBlank() } ?: cause.javaClass.simpleName
+                val prefix = if (device.protocol == com.noviahome.multiesp.MQTT_BROKER) "Koneksi MQTT gagal" else "Koneksi perangkat gagal"
+                throw IllegalStateException("$prefix: $detail", cause)
+            }
             sessions[device.id] = Session(device, adapter)
             adapter
         } catch (e: Throwable) {
-            retryAfter[device.id] = System.currentTimeMillis() + 15_000L
             runCatching { adapter.disconnect() }
             throw e
         }
@@ -116,7 +119,7 @@ class DeviceCommunicationManager {
 
     suspend fun disconnect(deviceId: Long) = commandLock(deviceId).withLock {
         readLock(deviceId).withLock {
-            sessionLock(deviceId).withLock { sessions.remove(deviceId)?.adapter?.disconnect(); retryAfter.remove(deviceId) }
+            sessionLock(deviceId).withLock { sessions.remove(deviceId)?.adapter?.disconnect() }
         }
     }
     suspend fun retainDevices(existingIds: Set<Long>) { sessions.keys.filterNot(existingIds::contains).forEach { disconnect(it) } }
