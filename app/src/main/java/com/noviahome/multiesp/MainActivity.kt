@@ -2727,38 +2727,41 @@ fun DeviceConfigDialog(
         )
     }
 
+    // Only reuse MQTT settings from a device that was already configured for MQTT.
+    // Legacy Blynk rows inherit database defaults (1883/TLS off), which are invalid
+    // for EMQX Cloud and previously caused a misleading "broker unavailable" state.
+    val oldHasMqttConfig = old?.protocol == MQTT_BROKER
     var host by remember(old?.id) {
-        mutableStateOf(old?.mqttHost?.takeIf { it.isNotBlank() } ?: "zfff819f.aka.ap-southeast-1.emqxsl.com")
+        mutableStateOf(old?.mqttHost?.takeIf { oldHasMqttConfig && it.isNotBlank() && !it.contains("blynk.cloud") }
+            ?: "zfff819f.aka.ap-southeast-1.emqxsl.com")
     }
 
     var port by remember(old?.id) {
-        mutableStateOf((old?.mqttPort ?: 8883).toString())
+        mutableStateOf((old?.mqttPort?.takeIf { oldHasMqttConfig && it in 1..65535 } ?: 8883).toString())
     }
 
     var username by remember(old?.id) {
-        mutableStateOf(old?.mqttUsername ?: "")
+        mutableStateOf(old?.mqttUsername?.takeIf { oldHasMqttConfig } ?: "")
     }
 
     var password by remember(old?.id) {
         mutableStateOf(
-            old?.let {
-                runCatching {
-                    SecureStorage.decrypt(it.mqttPasswordEncrypted)
-                }.getOrDefault("")
-            } ?: ""
+            if (oldHasMqttConfig) old?.let {
+                runCatching { SecureStorage.decrypt(it.mqttPasswordEncrypted) }.getOrDefault("")
+            } ?: "" else ""
         )
     }
 
     var clientId by remember(old?.id) {
-        mutableStateOf(old?.mqttClientId ?: "")
+        mutableStateOf(old?.mqttClientId?.takeIf { oldHasMqttConfig } ?: "")
     }
 
     var tls by remember(old?.id) {
-        mutableStateOf(old?.mqttTls ?: true)
+        mutableStateOf(if (oldHasMqttConfig) old?.mqttTls ?: true else true)
     }
 
     var topics by remember(old?.id) {
-        mutableStateOf(old?.mqttTopics ?: "")
+        mutableStateOf(old?.mqttTopics?.takeIf { oldHasMqttConfig } ?: "")
     }
     var monitoringInterval by remember(old?.id) {
         mutableStateOf((old?.monitoringIntervalSec ?: 5).toString())
