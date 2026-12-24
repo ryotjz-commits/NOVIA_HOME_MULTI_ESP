@@ -73,6 +73,9 @@ interface DeviceDao {
     @Query("SELECT * FROM esp_devices WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): EspDeviceEntity?
 
+    @Query("SELECT * FROM esp_devices ORDER BY id ASC LIMIT 1")
+    suspend fun getFirst(): EspDeviceEntity?
+
     @Insert
     suspend fun insert(device: EspDeviceEntity): Long
 

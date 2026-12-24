@@ -219,7 +219,8 @@ fun NoviaApp() {
     }
     var saving by remember { mutableStateOf(false) }
     var devicePendingDelete by remember { mutableStateOf<EspDeviceEntity?>(null) }
-    var selectedDeviceId by remember { mutableStateOf<Long?>(null) }
+    var selectedDeviceId by remember { mutableStateOf<Long?>(context.getSharedPreferences("novia_widget", android.content.Context.MODE_PRIVATE).getLong("selected_device_id", -1L).takeIf { it > 0L }) }
+
     var selectedSection by remember { mutableIntStateOf(0) }
 
     val communication = remember { DeviceCommunicationManager() }
@@ -407,6 +408,10 @@ fun NoviaApp() {
     LaunchedEffect(devices, selectedDeviceId) {
         if (devices.isNotEmpty() && devices.none { it.id == selectedDeviceId }) {
             selectedDeviceId = devices.last().id
+        } else if (selectedDeviceId != null) {
+            context.getSharedPreferences("novia_widget", android.content.Context.MODE_PRIVATE)
+                .edit().putLong("selected_device_id", selectedDeviceId!!).apply()
+            com.noviahome.multiesp.widget.NoviaWidgetProvider.refreshAll(context)
         }
     }
 
