@@ -14,8 +14,8 @@ android {
         applicationId = "com.noviahome.multiesp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 28
-        versionName = "2.3.0-mqtt-stage1"
+        versionCode = 30
+        versionName = "2.3.2-mqtt-ap-fallback"
     }
 
     compileOptions {
