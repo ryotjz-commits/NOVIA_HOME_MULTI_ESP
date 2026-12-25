@@ -14,8 +14,8 @@ android {
         applicationId = "com.noviahome.multiesp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 34
-        versionName = "2.4.3-webview-fullscreen"
+        versionCode = 35
+        versionName = "2.4.4-light-dark"
     }
 
     compileOptions {
