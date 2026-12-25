@@ -583,12 +583,12 @@ fun NoviaApp() {
                                         title = {
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(11.dp)
+                                                horizontalArrangement = Arrangement.spacedBy(9.dp)
                                             ) {
                                                 Box(
                                                     modifier = Modifier
-                                                        .size(36.dp)
-                                                        .clip(RoundedCornerShape(11.dp))
+                                                        .size(34.dp)
+                                                        .clip(RoundedCornerShape(10.dp))
                                                         .background(
                                                             Brush.linearGradient(
                                                                 listOf(
@@ -599,13 +599,13 @@ fun NoviaApp() {
                                                         ),
                                                     contentAlignment = Alignment.Center
                                                 ) {
-                                                    Icon(Icons.Default.Hub, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                                    Icon(Icons.Default.Hub, contentDescription = null, tint = Color.White, modifier = Modifier.size(19.dp))
                                                 }
                                                 Column {
-                                                    Text("N2", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp))
+                                                    Text("N2", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp))
                                                     Text(
                                                         "SMART HOME CONTROLLER",
-                                                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.9.sp),
+                                                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.75.sp),
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
                                                 }
@@ -654,8 +654,8 @@ fun NoviaApp() {
                                         NavigationBarItem(
                                             selected = selectedSection == section,
                                             onClick = { selectedSection = section },
-                                            icon = { Icon(icon, contentDescription = label, modifier = Modifier.size(21.dp)) },
-                                            label = { Text(label, maxLines = 1, style = MaterialTheme.typography.labelSmall) },
+                                            icon = { Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp)) },
+                                            label = { Text(label, maxLines = 1, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium)) },
                                             alwaysShowLabel = true,
                                             colors = NavigationBarItemDefaults.colors(
                                                 selectedIconColor = MaterialTheme.colorScheme.primary,
@@ -699,7 +699,7 @@ fun NoviaApp() {
                                                 selectedDeviceId = device.id
                                                 scope.launch { dashboardListState.animateScrollToItem(0) }
                                             },
-                                            text = { Text(device.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                            text = { Text(device.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge) }
                                         )
                                     }
                                 }
@@ -1070,14 +1070,14 @@ private fun DashboardSummaryHeader(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 14.dp, vertical = 13.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("Ringkasan Sistem", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                 Text("Kondisi perangkat dan relay saat ini", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatChipCard(Modifier.weight(1f), Icons.Default.Router, "Online", "$onlineDevices/$totalDevices", MaterialTheme.colorScheme.secondary)
                 StatChipCard(Modifier.weight(1f), Icons.Default.Bolt, "Relay Aktif", "$activeRelays/$totalRelays", MaterialTheme.colorScheme.primary)
             }
@@ -1100,12 +1100,12 @@ private fun StatChipCard(
         border = softBorder()
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Box(
-                modifier = Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(accentColor.copy(alpha = 0.14f)),
+                modifier = Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(accentColor.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(18.dp))
@@ -1152,19 +1152,19 @@ private fun PremiumRelayDashboard(
             border = softBorder()
         ) {
             Column(
-                modifier = Modifier.padding(themeConfig.spacing.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                modifier = Modifier.padding(themeConfig.spacing.coerceIn(10, 14).dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
-                        modifier = Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)),
+                        modifier = Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Default.Memory, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(23.dp))
+                        Icon(Icons.Default.Memory, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(21.dp))
                     }
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Kontrol Rumah", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("Kontrol Rumah", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(device.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Surface(
                             shape = CircleShape,
@@ -1232,13 +1232,13 @@ private fun PremiumRelayDashboard(
                             else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
                         )
                     ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                                 Box(
-                                    modifier = Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(accent.copy(alpha = 0.12f)),
+                                    modifier = Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(accent.copy(alpha = 0.12f)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.Default.PowerSettingsNew, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+                                    Icon(Icons.Default.PowerSettingsNew, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
                                 }
                                 Text("CH ${index + 1}", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
