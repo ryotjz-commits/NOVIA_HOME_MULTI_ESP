@@ -95,11 +95,21 @@ const val MQTT_BROKER = "MQTT_BROKER"
 const val BLYNK_MQTT = "BLYNK_MQTT"
 const val BLYNK_MQTT_CONVERTER = "BLYNK_MQTT_CONVERTER"
 
-private val SoftBorderWidth = 0.75.dp
+@Composable
+private fun themeBorderWidth(): androidx.compose.ui.unit.Dp {
+    val config = LocalNoviaThemeConfig.current
+    return if (config.borderEnabled) config.borderWidthDp.dp else 0.dp
+}
+
+@Composable
+private fun themeBorderStroke(color: Color): BorderStroke {
+    val config = LocalNoviaThemeConfig.current
+    return BorderStroke(themeBorderWidth(), color.copy(alpha = color.alpha * config.borderAlpha))
+}
 
 @Composable
 private fun softBorder(color: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)): BorderStroke =
-    BorderStroke(SoftBorderWidth, color)
+    themeBorderStroke(color)
 
 data class DeviceInput(
     val deviceId: String,
@@ -513,7 +523,7 @@ fun NoviaApp() {
                                 }
                                 HorizontalDivider(
                                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-                                    thickness = SoftBorderWidth,
+                                    thickness = themeBorderWidth(),
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
                                 )
                                 if (devices.isNotEmpty()) {
@@ -623,7 +633,7 @@ fun NoviaApp() {
                                         }
                                     )
                                     HorizontalDivider(
-                                        thickness = SoftBorderWidth,
+                                        thickness = themeBorderWidth(),
                                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
                                     )
                                 }
@@ -634,7 +644,7 @@ fun NoviaApp() {
                         if (!localModeOpen) {
                             Column {
                                 HorizontalDivider(
-                                    thickness = SoftBorderWidth,
+                                    thickness = themeBorderWidth(),
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
                                 )
                                 NavigationBar(
@@ -687,7 +697,7 @@ fun NoviaApp() {
                                     contentColor = MaterialTheme.colorScheme.primary,
                                     divider = {
                                         HorizontalDivider(
-                                            thickness = SoftBorderWidth,
+                                            thickness = themeBorderWidth(),
                                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
                                         )
                                     }
@@ -1169,7 +1179,7 @@ private fun PremiumRelayDashboard(
                         Surface(
                             shape = CircleShape,
                             color = statusTint.copy(alpha = 0.12f),
-                            border = BorderStroke(SoftBorderWidth, statusTint.copy(alpha = 0.25f))
+                            border = themeBorderStroke(statusTint.copy(alpha = 0.25f))
                         ) {
                             Row(modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Box(Modifier.size(6.dp).clip(CircleShape).background(statusTint))
@@ -1184,7 +1194,7 @@ private fun PremiumRelayDashboard(
                         Icon(Icons.Default.DeleteOutline, contentDescription = "Hapus perangkat", tint = MaterialTheme.colorScheme.error)
                     }
                 }
-                HorizontalDivider(thickness = SoftBorderWidth, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                HorizontalDivider(thickness = themeBorderWidth(), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("Relay menyala", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1226,8 +1236,7 @@ private fun PremiumRelayDashboard(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(themeConfig.cardRadius.dp),
                         color = if (isOn) MaterialTheme.colorScheme.secondary.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(
-                            SoftBorderWidth,
+                        border = themeBorderStroke(
                             if (isOn) MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)
                             else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
                         )
@@ -1289,7 +1298,7 @@ private fun StatusAutomationBox(title: String, subtitle: String, value: String, 
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = if (active) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.11f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-        border = BorderStroke(SoftBorderWidth, tint.copy(alpha = if (active) 0.3f else 0.4f))
+        border = themeBorderStroke(tint.copy(alpha = if (active) 0.3f else 0.4f))
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1315,8 +1324,7 @@ fun ProtocolChoice(protocol: String, onChange: (String) -> Unit) {
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onChange(key) },
                 shape = RoundedCornerShape(12.dp),
                 color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                border = BorderStroke(
-                    SoftBorderWidth,
+                border = themeBorderStroke(
                     if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
                 )
             ) {
@@ -1506,7 +1514,7 @@ private fun FleetMonitoringOverview(
                     MonitoringMetric(Modifier.weight(1f), Icons.Default.WifiOff, "Cloud", cloudIssueCount.toString(), MaterialTheme.colorScheme.tertiary)
                     MonitoringMetric(Modifier.weight(1f), Icons.Default.Schedule, "Belum", unverifiedCount.coerceAtLeast(0).toString(), MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                HorizontalDivider(thickness = SoftBorderWidth, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+                HorizontalDivider(thickness = themeBorderWidth(), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("RELAY AKTIF", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1632,7 +1640,7 @@ private fun PowerMonitorPanel(
                     Text("Tarif asumsi Rp${rupiah.format(tariff)}/kWh • dihitung dari watt konfigurasi", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            HorizontalDivider(thickness = SoftBorderWidth, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+            HorizontalDivider(thickness = themeBorderWidth(), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
             Text("KONFIGURASI BEBAN PER RELAY", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
             snapshots.forEach { item ->
                 RelayWattConfigRow(
@@ -1641,7 +1649,7 @@ private fun PowerMonitorPanel(
                     onSave = { watt -> onSetWatt(item.deviceId, item.relayIndex, watt) }
                 )
             }
-            HorizontalDivider(thickness = SoftBorderWidth, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+            HorizontalDivider(thickness = themeBorderWidth(), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("RIWAYAT SESI RELAY", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 Text("${sessions.size} terakhir", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1766,7 +1774,7 @@ private fun DeviceMonitoringPanel(
                     Text("MONITORING REAL-TIME", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
                     Text("Status koneksi", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
-                Surface(shape = RoundedCornerShape(50), color = statusColor.copy(alpha = 0.14f), border = BorderStroke(SoftBorderWidth, statusColor.copy(alpha = 0.25f))) {
+                Surface(shape = RoundedCornerShape(50), color = statusColor.copy(alpha = 0.14f), border = themeBorderStroke(statusColor.copy(alpha = 0.25f))) {
                     Row(Modifier.padding(horizontal = 11.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         Box(Modifier.size(8.dp).clip(CircleShape).background(statusColor))
                         Text(statusText, color = statusColor, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
@@ -1778,7 +1786,7 @@ private fun DeviceMonitoringPanel(
                 MonitoringMetric(Modifier.weight(1f), Icons.Default.Schedule, "Cek status", "15 detik", MaterialTheme.colorScheme.primary)
                 MonitoringMetric(Modifier.weight(1f), Icons.Default.Memory, "Data relay", "$knownRelayCount/$relayCount", MaterialTheme.colorScheme.secondary)
             }
-            HorizontalDivider(thickness = SoftBorderWidth, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+            HorizontalDivider(thickness = themeBorderWidth(), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text("PROTOKOL", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -33,7 +33,12 @@ data class NoviaThemeConfig(
     val fontScale: Float = 1f,
     val cardRadius: Int = 22,
     val spacing: Int = 16,
-    val boldText: Boolean = false
+    val boldText: Boolean = false,
+    val borderEnabled: Boolean = true,
+    val borderWidthDp: Float = 0.75f,
+    val borderAlpha: Float = 0.55f,
+    val backgroundAlpha: Float = 1f,
+    val cardAlpha: Float = 1f
 )
 
 val LocalNoviaThemeConfig = compositionLocalOf { NoviaThemeConfig() }
@@ -58,7 +63,12 @@ fun loadSavedNoviaThemes(prefs: android.content.SharedPreferences): List<SavedNo
             fontScale = c.optDouble("fontScale", 1.0).toFloat().coerceIn(0.85f, 1.25f),
             cardRadius = c.optInt("cardRadius", 22).coerceIn(8, 32),
             spacing = c.optInt("spacing", 16).coerceIn(8, 28),
-            boldText = c.optBoolean("boldText", false)
+            boldText = c.optBoolean("boldText", false),
+            borderEnabled = c.optBoolean("borderEnabled", true),
+            borderWidthDp = c.optDouble("borderWidthDp", 0.75).toFloat().coerceIn(0f, 2.5f),
+            borderAlpha = c.optDouble("borderAlpha", 0.55).toFloat().coerceIn(0f, 1f),
+            backgroundAlpha = c.optDouble("backgroundAlpha", 1.0).toFloat().coerceIn(0.35f, 1f),
+            cardAlpha = c.optDouble("cardAlpha", 1.0).toFloat().coerceIn(0.35f, 1f)
         ))
     }
 } catch (_: Exception) { emptyList() }
@@ -74,6 +84,8 @@ fun saveNamedNoviaTheme(prefs: android.content.SharedPreferences, name: String, 
             .put("mutedTextHex", c.mutedTextHex).put("secondaryHex", c.secondaryHex)
             .put("brandStartHex", c.brandStartHex).put("brandEndHex", c.brandEndHex).put("fontScale", c.fontScale)
             .put("cardRadius", c.cardRadius).put("spacing", c.spacing).put("boldText", c.boldText)
+            .put("borderEnabled", c.borderEnabled).put("borderWidthDp", c.borderWidthDp).put("borderAlpha", c.borderAlpha)
+            .put("backgroundAlpha", c.backgroundAlpha).put("cardAlpha", c.cardAlpha)
         array.put(org.json.JSONObject().put("name", saved.name).put("config", configJson))
     }
     prefs.edit().putString("saved_themes_json", array.toString()).apply()
@@ -88,6 +100,8 @@ fun deleteNamedNoviaTheme(prefs: android.content.SharedPreferences, name: String
             .put("mutedTextHex", c.mutedTextHex).put("secondaryHex", c.secondaryHex)
             .put("brandStartHex", c.brandStartHex).put("brandEndHex", c.brandEndHex).put("fontScale", c.fontScale)
             .put("cardRadius", c.cardRadius).put("spacing", c.spacing).put("boldText", c.boldText)
+            .put("borderEnabled", c.borderEnabled).put("borderWidthDp", c.borderWidthDp).put("borderAlpha", c.borderAlpha)
+            .put("backgroundAlpha", c.backgroundAlpha).put("cardAlpha", c.cardAlpha)
         array.put(org.json.JSONObject().put("name", saved.name).put("config", configJson))
     }
     prefs.edit().putString("saved_themes_json", array.toString()).apply()
@@ -118,7 +132,12 @@ fun loadNoviaTheme(prefs: android.content.SharedPreferences): NoviaThemeConfig {
         fontScale = prefs.getFloat("theme_font_scale", defaults.fontScale).coerceIn(0.85f, 1.25f),
         cardRadius = prefs.getInt("theme_card_radius", defaults.cardRadius).coerceIn(8, 32),
         spacing = prefs.getInt("theme_spacing", defaults.spacing).coerceIn(8, 28),
-        boldText = prefs.getBoolean("theme_bold_text", defaults.boldText)
+        boldText = prefs.getBoolean("theme_bold_text", defaults.boldText),
+        borderEnabled = prefs.getBoolean("theme_border_enabled", defaults.borderEnabled),
+        borderWidthDp = prefs.getFloat("theme_border_width", defaults.borderWidthDp).coerceIn(0f, 2.5f),
+        borderAlpha = prefs.getFloat("theme_border_alpha", defaults.borderAlpha).coerceIn(0f, 1f),
+        backgroundAlpha = prefs.getFloat("theme_background_alpha", defaults.backgroundAlpha).coerceIn(0.35f, 1f),
+        cardAlpha = prefs.getFloat("theme_card_alpha", defaults.cardAlpha).coerceIn(0.35f, 1f)
     )
 }
 
@@ -137,6 +156,11 @@ fun saveNoviaTheme(prefs: android.content.SharedPreferences, config: NoviaThemeC
         .putInt("theme_card_radius", config.cardRadius)
         .putInt("theme_spacing", config.spacing)
         .putBoolean("theme_bold_text", config.boldText)
+        .putBoolean("theme_border_enabled", config.borderEnabled)
+        .putFloat("theme_border_width", config.borderWidthDp)
+        .putFloat("theme_border_alpha", config.borderAlpha)
+        .putFloat("theme_background_alpha", config.backgroundAlpha)
+        .putFloat("theme_card_alpha", config.cardAlpha)
         .apply()
 }
 
@@ -174,26 +198,29 @@ fun noviaColorScheme(config: NoviaThemeConfig, dark: Boolean): ColorScheme {
         !dark && rawMuted.luminance() > 0.58f -> Color(0xFF64748B)
         else -> rawMuted
     }
+    val backgroundWithAlpha = background.copy(alpha = config.backgroundAlpha)
+    val surfaceWithAlpha = surface.copy(alpha = config.cardAlpha)
+    val borderOpacity = config.borderAlpha
     val onAccent = if (accent.luminance() > 0.48f) Color(0xFF111827) else Color.White
     return if (dark) darkColorScheme(
         primary = accent, onPrimary = onAccent,
         primaryContainer = accent.copy(alpha = 0.22f), onPrimaryContainer = foreground,
         secondary = secondary, onSecondary = if (secondary.luminance() > 0.48f) Color(0xFF102018) else Color.White,
         secondaryContainer = secondary.copy(alpha = 0.20f), onSecondaryContainer = foreground,
-        tertiary = Color(0xFFFFC45C), background = background, onBackground = foreground,
-        surface = surface, onSurface = foreground,
+        tertiary = Color(0xFFFFC45C), background = backgroundWithAlpha, onBackground = foreground,
+        surface = surfaceWithAlpha, onSurface = foreground,
         surfaceVariant = surface.copy(red = (surface.red + 0.08f).coerceAtMost(1f), green = (surface.green + 0.08f).coerceAtMost(1f), blue = (surface.blue + 0.08f).coerceAtMost(1f)),
-        onSurfaceVariant = muted, outline = muted.copy(alpha = 0.55f), outlineVariant = muted.copy(alpha = 0.18f),
+        onSurfaceVariant = muted, outline = muted.copy(alpha = 0.55f * borderOpacity), outlineVariant = muted.copy(alpha = 0.18f * borderOpacity),
         error = Color(0xFFFF7777), onError = Color(0xFF350808)
     ) else lightColorScheme(
         primary = accent, onPrimary = onAccent,
         primaryContainer = accent.copy(alpha = 0.20f), onPrimaryContainer = foreground,
         secondary = secondary, onSecondary = if (secondary.luminance() > 0.48f) Color(0xFF102018) else Color.White,
         secondaryContainer = secondary.copy(alpha = 0.18f), onSecondaryContainer = foreground,
-        tertiary = Color(0xFFB76A00), background = background, onBackground = foreground,
-        surface = surface, onSurface = foreground,
+        tertiary = Color(0xFFB76A00), background = backgroundWithAlpha, onBackground = foreground,
+        surface = surfaceWithAlpha, onSurface = foreground,
         surfaceVariant = surface.copy(red = (surface.red - 0.035f).coerceAtLeast(0f), green = (surface.green - 0.035f).coerceAtLeast(0f), blue = (surface.blue - 0.035f).coerceAtLeast(0f)),
-        onSurfaceVariant = muted, outline = muted.copy(alpha = 0.55f), outlineVariant = muted.copy(alpha = 0.25f),
+        onSurfaceVariant = muted, outline = muted.copy(alpha = 0.55f * borderOpacity), outlineVariant = muted.copy(alpha = 0.25f * borderOpacity),
         error = Color(0xFFB3261E), onError = Color.White
     )
 }
@@ -318,6 +345,24 @@ fun ThemeStudioControls(config: NoviaThemeConfig, onChange: (NoviaThemeConfig) -
         Slider(value = config.cardRadius.toFloat(), onValueChange = { onChange(config.copy(cardRadius = it.toInt())) }, valueRange = 8f..32f, steps = 11)
         Text("Spacing halaman: ${config.spacing} dp", style = MaterialTheme.typography.bodySmall)
         Slider(value = config.spacing.toFloat(), onValueChange = { onChange(config.copy(spacing = it.toInt())) }, valueRange = 8f..28f, steps = 9)
+        HorizontalDivider()
+        Text("Border & transparansi", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Tampilkan border", fontWeight = FontWeight.SemiBold)
+                Text("Garis tepi pada kartu dan panel", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = config.borderEnabled, onCheckedChange = { onChange(config.copy(borderEnabled = it)) })
+        }
+        Text("Ketebalan border: ${String.format(java.util.Locale.US, "%.1f", config.borderWidthDp)} dp", style = MaterialTheme.typography.bodySmall)
+        Slider(value = config.borderWidthDp, onValueChange = { onChange(config.copy(borderWidthDp = it)) }, valueRange = 0.25f..2.5f)
+        Text("Transparansi border: ${(config.borderAlpha * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+        Slider(value = config.borderAlpha, onValueChange = { onChange(config.copy(borderAlpha = it)) }, valueRange = 0f..1f)
+        Text("Transparansi background: ${(config.backgroundAlpha * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+        Slider(value = config.backgroundAlpha, onValueChange = { onChange(config.copy(backgroundAlpha = it)) }, valueRange = 0.35f..1f)
+        Text("Transparansi kartu / panel: ${(config.cardAlpha * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+        Slider(value = config.cardAlpha, onValueChange = { onChange(config.copy(cardAlpha = it)) }, valueRange = 0.35f..1f)
+        Text("Catatan: transparansi minimum 35% agar teks dan kontrol tetap mudah dibaca.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
