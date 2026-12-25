@@ -460,7 +460,7 @@ fun NoviaApp() {
                                         .background(Color.White.copy(alpha = 0.16f)),
                                     contentAlignment = Alignment.Center
                                 ) { Icon(Icons.Default.Hub, contentDescription = null, tint = brandForeground, modifier = Modifier.size(24.dp)) }
-                                Text("NOVIA HOME", color = brandForeground, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp))
+                                Text("N2", color = brandForeground, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp))
                                 Text("SMART HOME CONTROLLER", color = brandForeground.copy(alpha = 0.82f), style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp))
                             }
                             Text("MENU UTAMA", modifier = Modifier.padding(start = 28.dp, top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
@@ -596,7 +596,7 @@ fun NoviaApp() {
                                 }
                                 Column {
                                     Text(
-                                        "NOVIA HOME",
+                                        "N2",
                                         style = MaterialTheme.typography.titleMedium.copy(
                                             fontWeight = FontWeight.Bold,
                                             letterSpacing = 0.8.sp
@@ -954,13 +954,13 @@ fun NoviaApp() {
             AlertDialog(
                 onDismissRequest = { showSettings = false },
                 icon = { Icon(Icons.Default.Settings, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                title = { Text("Pengaturan Novia Home", fontWeight = FontWeight.Bold) },
+                title = { Text("Pengaturan N2", fontWeight = FontWeight.Bold) },
                 text = {
                     Column(
                         Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Text("Atur tema, warna, teks, dan bentuk komponen NOVIA HOME.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        Text("Atur tema, warna, teks, dan bentuk komponen N2.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                         Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)) {
                             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -999,7 +999,7 @@ fun NoviaApp() {
                                 }
                             }
                         }
-                        Text("NOVIA HOME • Multi ESP Controller", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("N2 • Multi ESP Controller", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
                 confirmButton = { TextButton(onClick = { showSettings = false }) { Text("Selesai") } },

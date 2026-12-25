@@ -221,7 +221,7 @@ fun ThemeStudioControls(config: NoviaThemeConfig, onChange: (NoviaThemeConfig) -
         Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(config.cardRadius.dp), tonalElevation = 2.dp) {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text("Preview tema aktif", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("NOVIA HOME", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+                Text("N2", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
                 Text("Kontrol Rumah · Terhubung", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Surface(color = MaterialTheme.colorScheme.primary, shape = RoundedCornerShape((config.cardRadius / 2).dp)) {
@@ -255,7 +255,7 @@ fun ThemeStudioControls(config: NoviaThemeConfig, onChange: (NoviaThemeConfig) -
         ThemeHexField("Warna teks sekunder", config.mutedTextHex) { onChange(config.copy(preset = "CUSTOM", mutedTextHex = it)) }
         ThemeHexField("Warna aksen sekunder", config.secondaryHex) { onChange(config.copy(preset = "CUSTOM", secondaryHex = it)) }
         HorizontalDivider()
-        Text("Branding NOVIA HOME", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        Text("Branding N2", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         Text("Atur gradasi latar kartu nama pada menu samping.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         ThemeHexField("Warna gradasi awal", config.brandStartHex) { onChange(config.copy(brandStartHex = it)) }
         ThemeHexField("Warna gradasi akhir", config.brandEndHex) { onChange(config.copy(brandEndHex = it)) }
@@ -266,7 +266,7 @@ fun ThemeStudioControls(config: NoviaThemeConfig, onChange: (NoviaThemeConfig) -
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                Text("NOVIA HOME", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+                Text("N2", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
                 Text("SMART HOME CONTROLLER", color = Color.White.copy(alpha = 0.82f), style = MaterialTheme.typography.labelSmall)
             }
         }
