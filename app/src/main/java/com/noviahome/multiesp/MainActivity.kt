@@ -75,7 +75,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -116,23 +115,23 @@ data class DeviceInput(
 )
 
 private val PremiumDarkColors = darkColorScheme(
-    primary = Color(0xFF20D6C2),
+    primary = Color(0xFF10A37F),
     onPrimary = Color(0xFF032522),
-    primaryContainer = Color(0xFF104B49),
+    primaryContainer = Color(0xFF174D42),
     onPrimaryContainer = Color(0xFFC7FFF6),
-    secondary = Color(0xFF4ADEB5),
+    secondary = Color(0xFF19C37D),
     onSecondary = Color(0xFF042F1E),
     secondaryContainer = Color(0xFF0D4A33),
     onSecondaryContainer = Color(0xFFC8F7E3),
     tertiary = Color(0xFFFBBF24),
-    background = Color(0xFF070B14),
+    background = Color(0xFF212121),
     onBackground = Color(0xFFF1F5F9),
-    surface = Color(0xFF101A2A),
+    surface = Color(0xFF2F2F2F),
     onSurface = Color(0xFFF1F5F9),
-    surfaceVariant = Color(0xFF1E293B),
+    surfaceVariant = Color(0xFF3A3A3A),
     onSurfaceVariant = Color(0xFF94A3B8),
-    outline = Color(0xFF334155),
-    outlineVariant = Color(0xFF1E293B),
+    outline = Color(0xFF565656),
+    outlineVariant = Color(0xFF424242),
     error = Color(0xFFF87171),
     onError = Color(0xFF450A0A),
     errorContainer = Color(0xFF7F1D1D),
@@ -140,23 +139,23 @@ private val PremiumDarkColors = darkColorScheme(
 )
 
 private val PremiumLightColors = lightColorScheme(
-    primary = Color(0xFF087F78),
+    primary = Color(0xFF10A37F),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFB9F3EA),
+    primaryContainer = Color(0xFFD7F5E9),
     onPrimaryContainer = Color(0xFF063D39),
-    secondary = Color(0xFF0F9F83),
+    secondary = Color(0xFF19C37D),
     onSecondary = Color(0xFFFFFFFF),
     secondaryContainer = Color(0xFFD1FAE5),
     onSecondaryContainer = Color(0xFF065F46),
     tertiary = Color(0xFFD97706),
-    background = Color(0xFFF2F8F7),
+    background = Color(0xFFF7F7F8),
     onBackground = Color(0xFF102321),
     surface = Color(0xFFFFFFFF),
     onSurface = Color(0xFF102321),
-    surfaceVariant = Color(0xFFDDEBE8),
-    onSurfaceVariant = Color(0xFF48635F),
-    outline = Color(0xFFB9D0CB),
-    outlineVariant = Color(0xFFDDEBE8),
+    surfaceVariant = Color(0xFFECEDEF),
+    onSurfaceVariant = Color(0xFF5F6368),
+    outline = Color(0xFFD3D5D8),
+    outlineVariant = Color(0xFFE5E7E9),
     error = Color(0xFFDC2626),
     onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFFFEE2E2),
@@ -188,7 +187,6 @@ fun NoviaApp() {
     val eventDao = remember { DeviceDatabase.getDatabase(context).relayEventDao() }
     val recentEvents by eventDao.observeRecent().collectAsState(initial = emptyList())
     var showHistory by remember { mutableStateOf(false) }
-    var showSettings by remember { mutableStateOf(false) }
     val localPrefs = remember { context.getSharedPreferences("local_webview", android.content.Context.MODE_PRIVATE) }
     var localIp by remember { mutableStateOf(localPrefs.getString("esp_ip", "192.168.4.1") ?: "192.168.4.1") }
     var localModeOpen by remember { mutableStateOf(false) }
@@ -199,20 +197,11 @@ fun NoviaApp() {
     val appearancePrefs = remember {
         context.getSharedPreferences("novia_appearance", android.content.Context.MODE_PRIVATE)
     }
-    var themeMode by remember {
-        mutableStateOf(appearancePrefs.getString("theme_mode", "SYSTEM") ?: "SYSTEM")
+    // Tema dibuat sederhana: hanya Light dan Dark, tanpa Theme Studio/pengaturan warna.
+    var darkMode by remember {
+        mutableStateOf(appearancePrefs.getString("theme_mode", "LIGHT") == "DARK")
     }
-    var themeConfig by remember { mutableStateOf(loadNoviaTheme(appearancePrefs)) }
-    val updateThemeConfig: (NoviaThemeConfig) -> Unit = { updated ->
-        themeConfig = updated
-        saveNoviaTheme(appearancePrefs, updated)
-    }
-    val systemDark = isSystemInDarkTheme()
-    val darkMode = when (themeMode) {
-        "DARK" -> true
-        "LIGHT" -> false
-        else -> systemDark
-    }
+    val themeConfig = remember { NoviaThemeConfig() }
     var editorOpen by remember { mutableStateOf(false) }
     var editingDevice by remember {
         mutableStateOf<EspDeviceEntity?>(null)
@@ -386,7 +375,7 @@ fun NoviaApp() {
         }
     }
 
-    val colors = noviaColorScheme(themeConfig, darkMode)
+    val colors = if (darkMode) PremiumDarkColors else PremiumLightColors
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
 
 
@@ -417,7 +406,7 @@ fun NoviaApp() {
 
     MaterialTheme(
         colorScheme = colors,
-        typography = noviaTypography(Typography(), themeConfig),
+        typography = Typography(),
         shapes = Shapes(
             extraSmall = RoundedCornerShape((themeConfig.cardRadius / 3).coerceAtLeast(4).dp),
             small = RoundedCornerShape((themeConfig.cardRadius / 2).coerceAtLeast(6).dp),
@@ -443,8 +432,8 @@ fun NoviaApp() {
                         contentPadding = PaddingValues(vertical = 12.dp)
                     ) {
                         item {
-                            val brandStart = parseThemeColor(themeConfig.brandStartHex, Color(0xFF0C7770))
-                            val brandEnd = parseThemeColor(themeConfig.brandEndHex, Color(0xFF123C46))
+                            val brandStart = Color(0xFF10A37F)
+                            val brandEnd = Color(0xFF176B5B)
                             val brandForeground = if ((brandStart.luminance() + brandEnd.luminance()) / 2f > 0.48f) Color(0xFF111827) else Color.White
                             Column(
                                 modifier = Modifier
@@ -479,13 +468,6 @@ fun NoviaApp() {
                                 label = { Text("Riwayat Aktivitas") },
                                 selected = false,
                                 onClick = { scope.launch { drawerState.close() }; showHistory = true },
-                                modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                            )
-                            NavigationDrawerItem(
-                                icon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                                label = { Text("Pengaturan Aplikasi") },
-                                selected = false,
-                                onClick = { scope.launch { drawerState.close() }; showSettings = true },
                                 modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                             )
                             NavigationDrawerItem(
@@ -621,10 +603,16 @@ fun NoviaApp() {
                             }
                             Spacer(Modifier.width(4.dp))
                             FilledTonalIconButton(
-                                onClick = { showSettings = true },
+                                onClick = {
+                                    darkMode = !darkMode
+                                    appearancePrefs.edit().putString("theme_mode", if (darkMode) "DARK" else "LIGHT").apply()
+                                },
                                 shape = RoundedCornerShape(12.dp)
                             ) {
-                                Icon(Icons.Default.Settings, contentDescription = "Pengaturan aplikasi")
+                                Icon(
+                                    if (darkMode) Icons.Default.LightMode else Icons.Default.DarkMode,
+                                    contentDescription = if (darkMode) "Beralih ke mode terang" else "Beralih ke mode gelap"
+                                )
                             }
                             Spacer(Modifier.width(8.dp))
                         }
@@ -950,71 +938,6 @@ fun NoviaApp() {
             )
         }
 
-        if (showSettings) {
-            AlertDialog(
-                onDismissRequest = { showSettings = false },
-                icon = { Icon(Icons.Default.Settings, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                title = { Text("Pengaturan N2", fontWeight = FontWeight.Bold) },
-                text = {
-                    Column(
-                        Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        Text("Atur tema, warna, teks, dan bentuk komponen N2.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)) {
-                            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Icon(Icons.Default.DarkMode, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                    Column {
-                                        Text("Mode tampilan", fontWeight = FontWeight.SemiBold)
-                                        Text("Pilih otomatis, terang, atau gelap.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                                listOf("SYSTEM" to "Ikuti sistem Android", "LIGHT" to "Mode terang", "DARK" to "Mode gelap").forEach { (value, label) ->
-                                    Row(Modifier.fillMaxWidth().clickable {
-                                        themeMode = value
-                                        appearancePrefs.edit().putString("theme_mode", value).apply()
-                                    }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        RadioButton(selected = themeMode == value, onClick = {
-                                            themeMode = value
-                                            appearancePrefs.edit().putString("theme_mode", value).apply()
-                                        })
-                                        Text(label, style = MaterialTheme.typography.bodyMedium)
-                                    }
-                                }
-                            }
-                        }
-                        Text("THEME STUDIO", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                        ThemeStudioControls(config = themeConfig, onChange = updateThemeConfig)
-                        TextButton(onClick = {
-                            val defaults = NoviaThemeConfig()
-                            updateThemeConfig(defaults)
-                        }, modifier = Modifier.align(Alignment.End)) { Text("Reset tema") }
-                        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)) {
-                            Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Icon(Icons.Default.Memory, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                Column {
-                                    Text("Monitoring perangkat", fontWeight = FontWeight.SemiBold)
-                                    Text("Interval monitoring diatur pada konfigurasi masing-masing ESP.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-                        }
-                        Text("N2 • Multi ESP Controller", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                },
-                confirmButton = { TextButton(onClick = { showSettings = false }) { Text("Selesai") } },
-                dismissButton = {
-                    if (selectedDevice != null) {
-                        TextButton(onClick = {
-                            showSettings = false
-                            editingDevice = selectedDevice
-                            editorOpen = true
-                        }) { Text("Konfigurasi ESP") }
-                    }
-                },
-                shape = RoundedCornerShape(26.dp)
-            )
-        }
 
         if (editorOpen) {
             DeviceConfigDialog(
