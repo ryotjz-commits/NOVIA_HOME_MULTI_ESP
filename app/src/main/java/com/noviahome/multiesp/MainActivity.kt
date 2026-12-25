@@ -2247,7 +2247,7 @@ fun DeviceConfigDialog(
     var pins by remember(old?.id) {
         mutableStateOf(
             old?.blynkVirtualPins?.takeIf { value ->
-                value.split(',').all { it.trim().matches(Regex("(?i)^v\d+$")) }
+                value.split(',').all { it.trim().matches(Regex("(?i)^v\\d+$")) }
             } ?: "V0,V1,V2,V3"
         )
     }
