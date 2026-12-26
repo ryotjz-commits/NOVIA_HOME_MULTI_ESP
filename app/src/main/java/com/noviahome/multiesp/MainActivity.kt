@@ -1,6 +1,14 @@
 package com.noviahome.multiesp
 
 import android.os.Bundle
+import android.net.Uri
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.content.Intent
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
+import android.graphics.drawable.Icon as AndroidIcon
+import android.os.Build
 import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.webkit.WebView
@@ -12,6 +20,8 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -26,6 +36,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -74,6 +85,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -191,11 +203,55 @@ private fun applyLauncherIcon(context: android.content.Context, requestedIcon: S
     }
 }
 
+/** Reads a user-selected image URI into a bitmap without adding an image-loading dependency. */
+private fun readUserImage(context: android.content.Context, uri: Uri): Bitmap? = try {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    val largest = maxOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
+    var sample = 1
+    while (largest / sample > 1024) sample *= 2
+    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+} catch (_: Exception) {
+    null
+}
+
+/** Creates/updates a launcher shortcut with an independent user-selected image. */
+private fun pinCustomAppShortcut(context: android.content.Context, imageUri: Uri): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+    val manager = context.getSystemService(ShortcutManager::class.java) ?: return false
+    if (!manager.isRequestPinShortcutSupported) return false
+    val bitmap = readUserImage(context, imageUri) ?: return false
+    val iconBitmap = Bitmap.createScaledBitmap(bitmap, 384, 384, true)
+    val launchIntent = Intent(context, MainActivity::class.java).apply {
+        action = Intent.ACTION_VIEW
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+    }
+    val shortcut = ShortcutInfo.Builder(context, "novia_home_custom_icon")
+        .setShortLabel("N2 HOME")
+        .setLongLabel("N2 HOME Smart Home")
+        .setIcon(AndroidIcon.createWithBitmap(iconBitmap))
+        .setIntent(launchIntent)
+        .build()
+    return manager.requestPinShortcut(shortcut, null)
+}
+
+@Composable
+private fun BrandImage(uriString: String?, modifier: Modifier = Modifier, fallback: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val bitmap = remember(uriString) {
+        uriString?.let { runCatching { readUserImage(context, Uri.parse(it)) }.getOrNull() }
+    }
+    if (bitmap != null) {
+        Image(bitmap = bitmap.asImageBitmap(), contentDescription = "Gambar ikon brand", modifier = modifier)
+    } else {
+        Box(modifier = modifier, contentAlignment = Alignment.Center) { fallback() }
+    }
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val savedBrandIcon = getSharedPreferences("novia_brand", MODE_PRIVATE).getString("brand_icon", "home") ?: "home"
-        applyLauncherIcon(this, savedBrandIcon)
         enableEdgeToEdge()
         setContent {
             NoviaApp()
@@ -242,7 +298,28 @@ fun NoviaApp() {
     var brandIconId by remember {
         mutableStateOf(brandPrefs.getString("brand_icon", "home")?.takeIf { it in setOf("home", "hub", "bolt", "security") } ?: "home")
     }
+    var brandImageUri by remember { mutableStateOf(brandPrefs.getString("brand_image_uri", null)) }
+    var appImageUri by remember { mutableStateOf(brandPrefs.getString("app_image_uri", null)) }
     var brandDialogOpen by remember { mutableStateOf(false) }
+    var appIconDialogOpen by remember { mutableStateOf(false) }
+    val brandImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            brandImageUri = uri.toString()
+            brandPrefs.edit().putString("brand_image_uri", uri.toString()).apply()
+            Toast.makeText(context, "Ikon brand diperbarui", Toast.LENGTH_SHORT).show()
+        }
+    }
+    val appImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            appImageUri = uri.toString()
+            brandPrefs.edit().putString("app_image_uri", uri.toString()).apply()
+            val pinned = pinCustomAppShortcut(context, uri)
+            val message = if (pinned) "Permintaan shortcut ikon custom dikirim ke launcher" else "Launcher tidak mendukung pin shortcut atau gambar tidak dapat dibaca"
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        }
+    }
     val themeConfig = remember { NoviaThemeConfig() }
     var editorOpen by remember { mutableStateOf(false) }
     var editingDevice by remember {
@@ -488,7 +565,11 @@ fun NoviaApp() {
                                     modifier = Modifier.size(42.dp).clip(RoundedCornerShape(14.dp))
                                         .background(Color.White.copy(alpha = 0.16f)),
                                     contentAlignment = Alignment.Center
-                                ) { Icon(brandIconVector(brandIconId), contentDescription = "Ikon brand", tint = brandForeground, modifier = Modifier.size(24.dp)) }
+                                ) {
+                                    BrandImage(brandImageUri, Modifier.fillMaxSize().padding(8.dp)) {
+                                        Icon(brandIconVector(brandIconId), contentDescription = "Ikon brand", tint = brandForeground, modifier = Modifier.size(24.dp))
+                                    }
+                                }
                                 Text(
                                     brandName,
                                     color = brandForeground,
@@ -523,6 +604,16 @@ fun NoviaApp() {
                                 onClick = {
                                     scope.launch { drawerState.close() }
                                     brandDialogOpen = true
+                                },
+                                modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                            )
+                            NavigationDrawerItem(
+                                icon = { Icon(Icons.Default.Home, contentDescription = null) },
+                                label = { Text("Ikon Aplikasi Android") },
+                                selected = appIconDialogOpen,
+                                onClick = {
+                                    scope.launch { drawerState.close() }
+                                    appIconDialogOpen = true
                                 },
                                 modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                             )
@@ -625,12 +716,9 @@ fun NoviaApp() {
                                         ),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(
-                                        brandIconVector(brandIconId),
-                                        contentDescription = "Ikon brand",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(22.dp)
-                                    )
+                                    BrandImage(brandImageUri, Modifier.fillMaxSize().padding(7.dp)) {
+                                        Icon(brandIconVector(brandIconId), contentDescription = "Ikon brand", tint = Color.White, modifier = Modifier.size(22.dp))
+                                    }
                                 }
                                 Column {
                                     Text(
@@ -964,7 +1052,7 @@ fun NoviaApp() {
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
-                            "Nama dan ikon ini akan digunakan bersama di header, sidebar, serta ikon aplikasi Android.",
+                            "Nama brand dan gambar ikon ini hanya berlaku untuk Dashboard dan Sidebar. Ikon aplikasi diatur terpisah.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -977,44 +1065,43 @@ fun NoviaApp() {
                             supportingText = { Text("${editedBrand.length}/24 karakter") },
                             modifier = Modifier.fillMaxWidth()
                         )
-                        Text("Pilih ikon brand & aplikasi", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        Text("Ikon Brand", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             iconOptions.forEach { (id, option) ->
                                 val selected = editedIcon == id
                                 Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(12.dp))
+                                    Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
                                         .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
                                         .clickable { editedIcon = id }
-                                        .padding(vertical = 9.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        .padding(vertical = 7.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    Icon(
-                                        option.second,
-                                        contentDescription = option.first,
-                                        tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(23.dp)
-                                    )
-                                    Text(
-                                        option.first,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1
-                                    )
+                                    Icon(option.second, contentDescription = option.first, tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                                    Text(option.first, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                                 }
                             }
                         }
-                        Text(
-                            "Ikon layar utama Android mungkin perlu beberapa saat untuk diperbarui oleh launcher.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Box(Modifier.size(54.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+                                BrandImage(brandImageUri, Modifier.fillMaxSize().padding(5.dp)) {
+                                    Icon(brandIconVector(editedIcon), contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(28.dp))
+                                }
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(if (brandImageUri == null) "Ikon bawaan" else "Gambar galeri tersimpan", style = MaterialTheme.typography.bodyMedium)
+                                Text("Tampil di Dashboard dan Sidebar", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        OutlinedButton(onClick = { brandImagePicker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Pilih gambar dari Galeri")
+                        }
+                        if (brandImageUri != null) {
+                            TextButton(onClick = {
+                                brandImageUri = null
+                                brandPrefs.edit().remove("brand_image_uri").apply()
+                            }) { Text("Gunakan ikon bawaan") }
+                        }
+                        Text("Jika tidak memilih gambar, ikon preset tetap tersedia.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
                 confirmButton = {
@@ -1027,15 +1114,44 @@ fun NoviaApp() {
                                 .putString("brand_name", normalized)
                                 .putString("brand_icon", editedIcon)
                                 .apply()
-                            applyLauncherIcon(context, editedIcon)
                             brandDialogOpen = false
-                            Toast.makeText(context, "Identitas dan ikon brand disimpan", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "Identitas brand disimpan", Toast.LENGTH_SHORT).show()
                         } else {
                             Toast.makeText(context, "Nama brand tidak boleh kosong", Toast.LENGTH_SHORT).show()
                         }
                     }) { Text("Simpan") }
                 },
                 dismissButton = { TextButton(onClick = { brandDialogOpen = false }) { Text("Batal") } },
+                shape = RoundedCornerShape(26.dp)
+            )
+        }
+
+        if (appIconDialogOpen) {
+            AlertDialog(
+                onDismissRequest = { appIconDialogOpen = false },
+                icon = { Icon(Icons.Default.Home, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                title = { Text("Ikon Aplikasi Android", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Pilih gambar sendiri untuk shortcut N2 HOME di layar utama Android. Pengaturan ini terpisah dari ikon Brand.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Box(Modifier.size(58.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                                BrandImage(appImageUri, Modifier.fillMaxSize().padding(4.dp)) {
+                                    Icon(Icons.Default.Home, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(30.dp))
+                                }
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(if (appImageUri == null) "Belum ada gambar custom" else "Gambar aplikasi tersimpan", style = MaterialTheme.typography.bodyMedium)
+                                Text("Launcher dapat meminta konfirmasi pin shortcut.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        OutlinedButton(onClick = { appImagePicker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Pilih gambar aplikasi dari Galeri")
+                        }
+                        Text("Catatan: ini membuat shortcut custom. Ikon aplikasi utama yang dikelola launcher tidak selalu bisa diganti langsung oleh Android.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                },
+                confirmButton = { TextButton(onClick = { appIconDialogOpen = false }) { Text("Selesai") } },
                 shape = RoundedCornerShape(26.dp)
             )
         }
