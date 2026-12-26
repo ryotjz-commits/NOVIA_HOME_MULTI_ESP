@@ -15,15 +15,8 @@ data class EspDeviceEntity(
     val name: String,
     val location: String,
 
-    // Active protocol identifier: MQTT_BROKER or a legacy Blynk mode.
-    val protocol: String,
-
     val relayCount: Int,
     val relayNames: String = "",
-
-    // Blynk configuration
-    val blynkTokenEncrypted: String = "",
-    val blynkVirtualPins: String = "",
 
     // MQTT broker configuration; credentials remain encrypted at rest.
     val mqttHost: String = "",
@@ -91,7 +84,7 @@ interface DeviceDao {
 
 @Database(
     entities = [EspDeviceEntity::class, RelayEventEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class DeviceDatabase : RoomDatabase() {
@@ -113,6 +106,36 @@ abstract class DeviceDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_relay_events_timestamp ON relay_events(timestamp)")
             }
         }
+        // Remove retired cloud-credential columns while preserving every MQTT device.
+        // Old non-MQTT rows are converted to MQTT records with blank broker credentials;
+        // users must enter their MQTT broker credentials before reconnecting those rows.
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("""CREATE TABLE esp_devices_new (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    deviceId TEXT NOT NULL, name TEXT NOT NULL, location TEXT NOT NULL,
+                    relayCount INTEGER NOT NULL, relayNames TEXT NOT NULL,
+                    mqttHost TEXT NOT NULL, mqttPort INTEGER NOT NULL, mqttUsername TEXT NOT NULL,
+                    mqttPasswordEncrypted TEXT NOT NULL, mqttClientId TEXT NOT NULL, mqttTls INTEGER NOT NULL,
+                    mqttTopics TEXT NOT NULL, monitoringIntervalSec INTEGER NOT NULL, createdAt INTEGER NOT NULL
+                )""")
+                db.execSQL("""INSERT INTO esp_devices_new (
+                    id, deviceId, name, location, relayCount, relayNames,
+                    mqttHost, mqttPort, mqttUsername, mqttPasswordEncrypted, mqttClientId,
+                    mqttTls, mqttTopics, monitoringIntervalSec, createdAt
+                ) SELECT id, deviceId, name, location, relayCount, relayNames,
+                    CASE WHEN protocol = 'MQTT_BROKER' THEN mqttHost ELSE '' END,
+                    CASE WHEN protocol = 'MQTT_BROKER' THEN mqttPort ELSE 8883 END,
+                    CASE WHEN protocol = 'MQTT_BROKER' THEN mqttUsername ELSE '' END,
+                    CASE WHEN protocol = 'MQTT_BROKER' THEN mqttPasswordEncrypted ELSE '' END,
+                    CASE WHEN protocol = 'MQTT_BROKER' THEN mqttClientId ELSE '' END,
+                    CASE WHEN protocol = 'MQTT_BROKER' THEN mqttTls ELSE 1 END,
+                    CASE WHEN protocol = 'MQTT_BROKER' THEN mqttTopics ELSE '' END,
+                    monitoringIntervalSec, createdAt FROM esp_devices""")
+                db.execSQL("DROP TABLE esp_devices")
+                db.execSQL("ALTER TABLE esp_devices_new RENAME TO esp_devices")
+            }
+        }
 
         @Volatile
         private var INSTANCE: DeviceDatabase? = null
@@ -123,7 +146,7 @@ abstract class DeviceDatabase : RoomDatabase() {
                     context.applicationContext,
                     DeviceDatabase::class.java,
                     "novia_multi_esp.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
 
                 INSTANCE = instance
                 instance

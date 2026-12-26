@@ -90,20 +90,12 @@ import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 
-const val BLYNK = "BLYNK"
-const val MQTT_BROKER = "MQTT_BROKER"
-const val BLYNK_MQTT = "BLYNK_MQTT"
-const val BLYNK_MQTT_CONVERTER = "BLYNK_MQTT_CONVERTER"
-
 data class DeviceInput(
     val deviceId: String,
     val name: String,
     val location: String,
-    val protocol: String,
     val relayCount: Int,
     val relayNames: String,
-    val blynkToken: String,
-    val blynkVirtualPins: String,
     val mqttHost: String,
     val mqttPort: Int,
     val mqttUsername: String,
@@ -226,8 +218,9 @@ fun NoviaApp() {
     val deviceCloudUnavailable = remember { mutableStateMapOf<Long, Boolean>() }
     val deviceLastStatusCheck = remember { mutableStateMapOf<Long, Long>() }
     val deviceLastOnline = remember { mutableStateMapOf<Long, Long>() }
+    // Keep local AP telemetry from overriding fresh MQTT relay state.
+    val deviceLastCloudReadSuccess = remember { mutableStateMapOf<Long, Long>() }
     // Relay-read freshness is tracked separately for local dashboard fallback.
-    val deviceLastBlynkSuccess = remember { mutableStateMapOf<Long, Long>() }
     // Shared automation state keeps the Kontrol and Monitoring tabs in sync.
     val timerDeadlines = remember { mutableStateMapOf<String, Long>() }
     val timerTargets = remember { mutableStateMapOf<String, Boolean>() }
@@ -268,7 +261,6 @@ fun NoviaApp() {
                                     else -> null
                                 }
                                 if (parsed != null) {
-                                    // Count only a response that can be interpreted as a real relay state.
                                     successfulReads++
                                     val pending = pendingRelayStates[key]
                                     val observedAt = SystemClock.elapsedRealtime()
@@ -301,7 +293,7 @@ fun NoviaApp() {
                             .onFailure { /* Keep polling remaining relays before evaluating this device. */ }
                     }
                     if (successfulReads > 0) {
-                        deviceLastBlynkSuccess[device.id] = SystemClock.elapsedRealtime()
+                        deviceLastCloudReadSuccess[device.id] = SystemClock.elapsedRealtime()
                     }
                 }
             }
@@ -339,20 +331,17 @@ fun NoviaApp() {
         }
     }
 
-    // Local ESP32 state is a fallback source while the cloud protocol is unavailable.
-    // This prevents competing readers from overwriting relay and energy state.
+    // Local ESP32 state remains available as a fallback while MQTT is unavailable.
     LaunchedEffect(localIp, selectedDeviceId, devices) {
         val localDevice = devices.firstOrNull { it.id == selectedDeviceId }
         if (localDevice != null) {
             while (isActive) {
                 runCatching { localStateClient.readRelayStates(localIp) }
                     .onSuccess { states ->
-                        val lastBlynkSuccess = deviceLastBlynkSuccess[localDevice.id] ?: 0L
-                        val blynkFresh = lastBlynkSuccess > 0L &&
-                            SystemClock.elapsedRealtime() - lastBlynkSuccess <= 15_000L
-                        if (!blynkFresh) {
-                            // Local relay telemetry may keep the dashboard useful, but it must
-                            // never overwrite the independent ESP32-to-Blynk connection status.
+                        val lastCloudRead = deviceLastCloudReadSuccess[localDevice.id] ?: 0L
+                        val cloudFresh = lastCloudRead > 0L &&
+                            SystemClock.elapsedRealtime() - lastCloudRead <= 15_000L
+                        if (!cloudFresh) {
                             states.take(localDevice.relayCount).forEachIndexed { relayIndex, state ->
                                 if (state != null) {
                                     val stateKey = "${localDevice.id}:$relayIndex"
@@ -370,6 +359,7 @@ fun NoviaApp() {
                             powerRefresh++
                         }
                     }
+                    .onFailure { /* AP unavailable; retain the last known relay state. */ }
                 delay(2000)
             }
         }
@@ -511,7 +501,7 @@ fun NoviaApp() {
                                     Column {
                                         Text(device.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text(
-                                            device.location.ifBlank { device.protocol },
+                                            device.location.ifBlank { device.deviceId },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -868,9 +858,9 @@ fun NoviaApp() {
                                     dao.deleteById(toDelete.id)
                                     deviceConnectivity.remove(toDelete.id)
                                     deviceCloudUnavailable.remove(toDelete.id)
+                                    deviceLastCloudReadSuccess.remove(toDelete.id)
                                     deviceLastStatusCheck.remove(toDelete.id)
                                     deviceLastOnline.remove(toDelete.id)
-                                    deviceLastBlynkSuccess.remove(toDelete.id)
                                     relayStates.keys.filter { it.startsWith("${toDelete.id}:") }.forEach(relayStates::remove)
                                     Toast.makeText(context, "Perangkat dihapus", Toast.LENGTH_SHORT).show()
                                 } catch (e: Exception) {
@@ -959,11 +949,8 @@ fun NoviaApp() {
                                 deviceId = input.deviceId,
                                 name = input.name,
                                 location = input.location,
-                                protocol = input.protocol,
                                 relayCount = input.relayCount,
                                 relayNames = input.relayNames,
-                                blynkTokenEncrypted = SecureStorage.encrypt(input.blynkToken),
-                                blynkVirtualPins = input.blynkVirtualPins,
                                 mqttHost = input.mqttHost,
                                 mqttPort = input.mqttPort,
                                 mqttUsername = input.mqttUsername,
@@ -1417,7 +1404,7 @@ private fun DeviceMonitoringPanel(
     scheduleEnabled: Map<String, Boolean>,
     clockNow: Long
 ) {
-    val protocolName = if (device.protocol == MQTT_BROKER) "MQTT · EMQX" else "Blynk Cloud HTTPS API · Legacy"
+    val protocolName = "MQTT · EMQX"
     val statusColor = when {
         online == true -> MaterialTheme.colorScheme.secondary
         online == false -> MaterialTheme.colorScheme.error
@@ -1472,7 +1459,7 @@ private fun DeviceMonitoringPanel(
             Text("Terakhir terdeteksi online: $lastOnline", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             AutomationStatusSummary(device, timerDeadlines, timerTargets, scheduleOnTimes, scheduleOffTimes, scheduleEnabled, clockNow)
             Text(
-                if (device.protocol == MQTT_BROKER) "Status cloud diverifikasi melalui koneksi MQTT dan status broker; AP lokal menjadi fallback ketika broker tidak tersedia." else "Status perangkat diverifikasi melalui Blynk HTTPS API. Mode ini dipertahankan untuk perangkat lama.",
+                "Status cloud diverifikasi melalui koneksi MQTT dan status broker; AP lokal menjadi fallback ketika broker tidak tersedia.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1508,12 +1495,6 @@ private fun AutomationPanel(
     val scope = rememberCoroutineScope()
     val names = device.relayNames.split(',')
     val count = minOf(device.relayCount, 4)
-    if (DeviceConfigValidation.hasN2AutomationPinConflict(device.blynkVirtualPins, device.relayCount)) {
-        InfoNoteCard(
-            "Timer/Jadwal N2 tidak diaktifkan untuk perangkat ini karena salah satu Virtual Pin relay memakai rentang V4–V23. Kontrol relay dan monitoring tetap tersedia. Gunakan mapping relay di luar rentang tersebut agar otomatisasi N2 dapat digunakan."
-        )
-        return
-    }
     var selected by remember(device.id, section) { mutableIntStateOf(0) }
     var expanded by remember { mutableStateOf(false) }
     var busy by remember(device.id, section) { mutableStateOf(false) }
@@ -1529,7 +1510,7 @@ private fun AutomationPanel(
     LaunchedEffect(device.id, section) {
         while (isActive) {
                 for (i in 0 until count) {
-                    communication.readAutomationPin(device, 20 + i, localAddress).onSuccess { raw ->
+                    communication.readAutomationState(device, i, localAddress).onSuccess { raw ->
                         val fields = raw.trim().trim('[', ']', '"').split(',').map { it.trim().trim('"') }
                         if (fields.isNotEmpty()) {
                             enabled[i] = fields[0] == "1"
@@ -1588,14 +1569,14 @@ private fun AutomationPanel(
                             val minutes = durations[index].toLongOrNull() ?: 0L
                             if (minutes !in 1..10080) Toast.makeText(context, "Durasi harus 1–10080 menit", Toast.LENGTH_SHORT).show()
                             else scope.launch { busy = true
-                                communication.writeAutomationPin(device, 4 + index, "${if (targets[index]) "ON" else "OFF"},$minutes", localAddress)
+                                communication.startTimer(device, index, targets[index], minutes, localAddress)
                                     .onSuccess { timerDeadlines[key] = System.currentTimeMillis() + minutes * 60_000L; timerTargets[key] = targets[index]; Toast.makeText(context, "Timer CH${index + 1} dimulai", Toast.LENGTH_SHORT).show() }
                                     .onFailure { Toast.makeText(context, "Gagal: ${it.message}", Toast.LENGTH_LONG).show() }
                                 busy = false
                             }
                         }) { Text("Mulai timer") }
                         OutlinedButton(enabled = !busy, onClick = { scope.launch { busy = true
-                            communication.writeAutomationPin(device, 4 + index, "CANCEL", localAddress)
+                            communication.cancelTimer(device, index, localAddress)
                                 .onSuccess { timerDeadlines.remove(key); timerTargets.remove(key); Toast.makeText(context, "Timer dibatalkan", Toast.LENGTH_SHORT).show() }
                                 .onFailure { Toast.makeText(context, "Gagal: ${it.message}", Toast.LENGTH_LONG).show() }
                             busy = false
@@ -1619,26 +1600,10 @@ private fun AutomationPanel(
                         val on = minute(onTimes[index]); val off = minute(offTimes[index])
                         if (on == null || off == null || on == off) Toast.makeText(context, "Jam harus valid (HH:mm) dan berbeda", Toast.LENGTH_LONG).show()
                         else scope.launch { busy = true
-                            // Fail-safe sequence: disable first, update both times, then re-enable.
-                            // If any intermediate request fails, the firmware schedule remains disabled
-                            // rather than running with a partially updated ON/OFF pair.
-                            var disabledOnDevice = false
-                            val result = runCatching {
-                                communication.writeAutomationPin(device, 16 + index, "0", localAddress).getOrThrow()
-                                disabledOnDevice = true
-                                communication.writeAutomationPin(device, 8 + index, on.toString(), localAddress).getOrThrow()
-                                communication.writeAutomationPin(device, 12 + index, off.toString(), localAddress).getOrThrow()
-                                if (enabled[index]) {
-                                    communication.writeAutomationPin(device, 16 + index, "1", localAddress).getOrThrow()
-                                }
-                            }
+                            val result = communication.writeSchedule(device, index, enabled[index], on, off, localAddress)
                             if (result.isSuccess) {
                                 Toast.makeText(context, "Jadwal CH${index + 1} tersimpan", Toast.LENGTH_SHORT).show()
                             } else {
-                                if (disabledOnDevice) {
-                                    enabled[index] = false
-                                    scheduleEnabled[key] = false
-                                }
                                 Toast.makeText(context, "Gagal menyimpan: ${result.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
                             }
                             busy = false
@@ -1915,7 +1880,7 @@ private fun EmptyDeviceState(onAddClick: () -> Unit) {
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                "Tambahkan node ESP32 pertama Anda untuk mulai mengontrol relay melalui MQTT EMQX atau mode Blynk legacy.",
+                "Tambahkan node ESP32 pertama Anda untuk mulai mengontrol relay melalui MQTT EMQX.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -1948,7 +1913,7 @@ private fun PremiumRelayDashboard(
     val activeCount = (0 until device.relayCount).count { relayStates["${device.id}:$it"] == true }
     val knownCount = (0 until device.relayCount).count { relayStates.containsKey("${device.id}:$it") }
     val statusLabel = when {
-        online == true -> if (device.protocol == MQTT_BROKER) "Terhubung ke MQTT" else "Terhubung ke Blynk"
+        online == true -> "Terhubung ke MQTT"
         online == false -> "ESP32 Offline"
         cloudUnavailable -> "Cloud tidak tersedia"
         else -> "Belum diverifikasi"
@@ -2302,7 +2267,7 @@ fun DeviceCard(
                         color = MaterialTheme.colorScheme.surfaceVariant
                     ) {
                         Text(
-                            if (device.protocol == MQTT_BROKER) "MQTT EMQX" else "BLYNK HTTPS",
+                            "MQTT EMQX",
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -2688,10 +2653,6 @@ fun DeviceConfigDialog(
         mutableStateOf(old?.location ?: "")
     }
 
-    var protocol by remember(old?.id) {
-        mutableStateOf(if (old == null || old.protocol == MQTT_BROKER) MQTT_BROKER else BLYNK)
-    }
-
     var relayCount by remember(old?.id) {
         mutableStateOf((old?.relayCount ?: 4).toString())
     }
@@ -2703,59 +2664,36 @@ fun DeviceConfigDialog(
         )
     }
 
-    var token by remember(old?.id) {
-        mutableStateOf(
-            old?.let {
-                runCatching {
-                    SecureStorage.decrypt(it.blynkTokenEncrypted)
-                }.getOrDefault("")
-            } ?: ""
-        )
-    }
-
-    var pins by remember(old?.id) {
-        mutableStateOf(
-            old?.blynkVirtualPins?.takeIf { value ->
-                value.split(',').all { it.trim().matches(Regex("(?i)^v\\d+$")) }
-            } ?: "V0,V1,V2,V3"
-        )
-    }
-
-    // Only reuse MQTT settings from a device that was already configured for MQTT.
-    // Legacy Blynk rows inherit database defaults (1883/TLS off), which are invalid
-    // for EMQX Cloud and previously caused a misleading "broker unavailable" state.
-    val oldHasMqttConfig = old?.protocol == MQTT_BROKER
+    // MQTT is the only supported cloud transport.
     var host by remember(old?.id) {
-        mutableStateOf(old?.mqttHost?.takeIf { oldHasMqttConfig && it.isNotBlank() && !it.contains("blynk.cloud") }
+        mutableStateOf(old?.mqttHost?.takeIf { it.isNotBlank() }
             ?: "zfff819f.aka.ap-southeast-1.emqxsl.com")
     }
 
     var port by remember(old?.id) {
-        mutableStateOf((old?.mqttPort?.takeIf { oldHasMqttConfig && it in 1..65535 } ?: 8883).toString())
+        mutableStateOf((old?.mqttPort?.takeIf { it in 1..65535 } ?: 8883).toString())
     }
 
     var username by remember(old?.id) {
-        mutableStateOf(old?.mqttUsername?.takeIf { oldHasMqttConfig } ?: "")
+        mutableStateOf(old?.mqttUsername ?: "")
     }
 
     var password by remember(old?.id) {
         mutableStateOf(
-            if (oldHasMqttConfig) old?.let {
-                runCatching { SecureStorage.decrypt(it.mqttPasswordEncrypted) }.getOrDefault("")
-            } ?: "" else ""
+            old?.let { runCatching { SecureStorage.decrypt(it.mqttPasswordEncrypted) }.getOrDefault("") } ?: ""
         )
     }
 
     var clientId by remember(old?.id) {
-        mutableStateOf(old?.mqttClientId?.takeIf { oldHasMqttConfig } ?: "")
+        mutableStateOf(old?.mqttClientId ?: "")
     }
 
     var tls by remember(old?.id) {
-        mutableStateOf(if (oldHasMqttConfig) old?.mqttTls ?: true else true)
+        mutableStateOf(old?.mqttTls ?: true)
     }
 
     var topics by remember(old?.id) {
-        mutableStateOf(old?.mqttTopics?.takeIf { oldHasMqttConfig } ?: "")
+        mutableStateOf(old?.mqttTopics ?: "")
     }
     var monitoringInterval by remember(old?.id) {
         mutableStateOf((old?.monitoringIntervalSec ?: 5).toString())
@@ -2766,9 +2704,8 @@ fun DeviceConfigDialog(
     val validMonitoringInterval = monitoringInterval.toIntOrNull()
 
     val mqttValid = deviceId.matches(Regex("^[a-z0-9-]{1,24}$")) && host.isNotBlank() && validPort != null && validPort in 1..65535 && username.isNotBlank() && password.isNotBlank()
-    val blynkValid = token.isNotBlank() && DeviceConfigValidation.relayPinError(pins, count) == null
     val isValid = name.isNotBlank() && count in 1..32 && validMonitoringInterval != null && validMonitoringInterval in 5..3600 &&
-        deviceId.isNotBlank() && (if (protocol == MQTT_BROKER) mqttValid else blynkValid)
+        deviceId.matches(Regex("^[a-z0-9-]{1,24}$")) && mqttValid
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -2848,10 +2785,7 @@ fun DeviceConfigDialog(
                     )
                 }
 
-                ConfigSection("PROTOKOL KONEKSI")
-                ProtocolChoice(protocol = protocol, onChange = { protocol = it })
-                if (protocol == MQTT_BROKER) {
-                    ConfigSection("EMQX MQTT BROKER")
+                ConfigSection("KONEKSI MQTT · EMQX BROKER")
                     ConfigField(value = host, onChange = { host = it.trim() }, label = "Broker host")
                     ConfigField(value = port, onChange = { if (it.length <= 5 && it.all(Char::isDigit)) port = it }, label = "Port MQTT (TLS 8883)", number = true)
                     ConfigField(value = username, onChange = { username = it }, label = "Username MQTT")
@@ -2861,13 +2795,7 @@ fun DeviceConfigDialog(
                         Checkbox(checked = tls, onCheckedChange = { tls = it })
                         Text("Gunakan TLS (disarankan untuk EMQX Cloud)")
                     }
-                    InfoNoteCard("PENTING: Device ID harus sama persis dengan MQTT Device ID pada firmware (contoh esp1), huruf kecil/angka/tanda hubung, maksimal 24 karakter. Topic firmware tetap: novia/DeviceID/cmd/{relay,timer,schedule}; status/ACK: novia/DeviceID/state/#.")
-                } else {
-                    ConfigSection("BLYNK HTTPS · MODE LEGACY")
-                    ConfigField(value = token, onChange = { token = it }, label = "Blynk Auth Token", secret = true)
-                    ConfigField(value = pins, onChange = { pins = it }, label = "Virtual Pin (contoh V0,V1,V2,V3)")
-                    InfoNoteCard("Mode Blynk dipertahankan untuk perangkat lama. Gunakan MQTT untuk firmware N2 IOT yang sudah migrasi.")
-                }
+                InfoNoteCard("PENTING: Device ID harus sama persis dengan MQTT Device ID pada firmware (contoh esp1), huruf kecil/angka/tanda hubung, maksimal 24 karakter. Topic firmware tetap: novia/DeviceID/cmd/{relay,timer,schedule}; status/ACK: novia/DeviceID/state/#.")
 
                 if (!isValid) {
                     val reason = when {
@@ -2875,13 +2803,11 @@ fun DeviceConfigDialog(
                         count !in 1..32 -> "Jumlah relay harus 1–32."
                         validMonitoringInterval == null || validMonitoringInterval !in 5..3600 -> "Interval monitoring harus 5–3600 detik."
                         deviceId.isBlank() -> "Device ID tidak boleh kosong."
-                        protocol == MQTT_BROKER && !deviceId.matches(Regex("^[a-z0-9-]{1,24}$")) -> "Device ID MQTT harus 1–24 karakter: huruf kecil, angka, atau tanda hubung. Samakan dengan firmware."
-                        protocol == MQTT_BROKER && host.isBlank() -> "Host broker MQTT wajib diisi."
-                        protocol == MQTT_BROKER && (validPort == null || validPort !in 1..65535) -> "Port MQTT tidak valid."
-                        protocol == MQTT_BROKER && username.isBlank() -> "Username MQTT wajib diisi."
-                        protocol == MQTT_BROKER && password.isBlank() -> "Password MQTT wajib diisi."
-                        protocol != MQTT_BROKER && token.isBlank() -> "Blynk Auth Token wajib diisi."
-                        protocol != MQTT_BROKER && DeviceConfigValidation.relayPinError(pins, count) != null -> DeviceConfigValidation.relayPinError(pins, count) ?: "Periksa Virtual Pin."
+                        !deviceId.matches(Regex("^[a-z0-9-]{1,24}$")) -> "Device ID MQTT harus 1–24 karakter: huruf kecil, angka, atau tanda hubung. Samakan dengan firmware."
+                        host.isBlank() -> "Host broker MQTT wajib diisi."
+                        (validPort == null || validPort !in 1..65535) -> "Port MQTT tidak valid."
+                        username.isBlank() -> "Username MQTT wajib diisi."
+                        password.isBlank() -> "Password MQTT wajib diisi."
                         else -> "Periksa kembali kolom wajib."
                     }
                     Surface(
@@ -2937,7 +2863,7 @@ fun DeviceConfigDialog(
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            "Password broker dan token Blynk lama dienkripsi AES-256 GCM sebelum disimpan. Koneksi MQTT menggunakan TLS jika diaktifkan.",
+                            "Kredensial broker disimpan terenkripsi AES-GCM. Koneksi MQTT menggunakan TLS jika diaktifkan.",
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -2954,13 +2880,10 @@ fun DeviceConfigDialog(
                             deviceId = deviceId.trim(),
                             name = name.trim(),
                             location = location.trim(),
-                            protocol = protocol,
                             relayCount = count,
                             relayNames = (0 until count).joinToString(",") { index ->
                                 relayNames.getOrNull(index)?.trim()?.takeIf { it.isNotBlank() } ?: "Relay ${index + 1}"
                             },
-                            blynkToken = token,
-                            blynkVirtualPins = pins.trim(),
                             mqttHost = host.trim(),
                             mqttPort = validPort ?: old?.mqttPort ?: 1883,
                             mqttUsername = username.trim(),
@@ -3054,50 +2977,4 @@ fun ConfigField(
             KeyboardOptions.Default
         }
     )
-}
-
-@Composable
-fun ProtocolChoice(
-    protocol: String,
-    onChange: (String) -> Unit
-) {
-    val options = listOf(MQTT_BROKER to "MQTT Broker (EMQX) · Utama", BLYNK to "Blynk HTTPS · Legacy")
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        options.forEach { (key, label) ->
-            val selected = protocol == key
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable { onChange(key) },
-                shape = RoundedCornerShape(12.dp),
-                color = if (selected) {
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
-                } else {
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                },
-                border = BorderStroke(
-                    width = if (selected) 1.5.dp else 1.dp,
-                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                )
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    RadioButton(
-                        selected = selected,
-                        onClick = null
-                    )
-                    Text(
-                        label,
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                        )
-                    )
-                }
-            }
-        }
-    }
 }
