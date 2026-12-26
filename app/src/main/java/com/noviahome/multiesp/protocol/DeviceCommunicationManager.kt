@@ -6,7 +6,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
 
-/** One serialized communication session per device; MQTT is the cloud path for MQTT_BROKER rows. */
+/** One serialized MQTT communication session per device. */
 class DeviceCommunicationManager {
     private data class Session(val device: EspDeviceEntity, val adapter: ProtocolAdapter)
     private val sessions = ConcurrentHashMap<Long, Session>()
@@ -45,94 +45,82 @@ class DeviceCommunicationManager {
 
     suspend fun isHardwareConnected(device: EspDeviceEntity, localAddress: String = ""): Result<Boolean> = readLock(device.id).withLock {
         val cloud = runCatching {
-            when (val adapter = adapterFor(device)) {
-                is BlynkHttpAdapter -> adapter.isHardwareConnected().getOrThrow()
-                is MqttBrokerAdapter -> adapter.isHardwareConnected().getOrThrow()
-                else -> error("Adapter tidak mendukung pemeriksaan status")
-            }
+            (adapterFor(device) as MqttBrokerAdapter).isHardwareConnected().getOrThrow()
         }
         if (cloud.getOrDefault(false) || localAddress.isBlank()) cloud
         else localFallback.readRelayStates(localAddress).map { true }
     }
 
-    suspend fun writeAutomationPin(device: EspDeviceEntity, pinNumber: Int, value: String, localAddress: String = ""): Result<Unit> =
+    suspend fun startTimer(
+        device: EspDeviceEntity,
+        channelIndex: Int,
+        target: Boolean,
+        minutes: Long,
+        localAddress: String = ""
+    ): Result<Unit> = commandLock(device.id).withLock {
+        runCatching {
+            require(channelIndex in 0..3) { "Channel harus CH1–CH4" }
+            require(minutes in 1..10080) { "Durasi timer harus 1–10080 menit" }
+            val channel = channelIndex + 1
+            val cloud = (adapterFor(device) as MqttBrokerAdapter).startTimer(channel, target, minutes)
+            if (cloud.isSuccess || localAddress.isBlank()) cloud.getOrThrow()
+            else {
+                // The command may have reached the ESP32 even if its ACK was lost.
+                // Check retained state before falling back, to avoid starting it twice.
+                val state = (adapterFor(device) as MqttBrokerAdapter)
+                    .readAutomationState(channel).getOrNull()?.split(',')
+                val alreadyApplied = state != null && state.size >= 4 &&
+                    state[1] == "1" && (state[3] == "1") == target &&
+                    (state[2].toLongOrNull() ?: 0L) > 0L
+                if (!alreadyApplied) {
+                    localFallback.timer(localAddress, channelIndex, target, minutes).getOrThrow()
+                }
+            }
+        }
+    }
+
+    suspend fun cancelTimer(device: EspDeviceEntity, channelIndex: Int, localAddress: String = ""): Result<Unit> =
         commandLock(device.id).withLock {
             runCatching {
-                val cloud = runCatching {
-                    when (val adapter = adapterFor(device)) {
-                        is BlynkHttpAdapter -> adapter.writeAutomationPin(pinNumber, value).getOrThrow()
-                        is MqttBrokerAdapter -> adapter.writeAutomationPin(pinNumber, value).getOrThrow()
-                        else -> error("Adapter tidak mendukung timer/jadwal")
-                    }
-                }
-                if (cloud.isSuccess || localAddress.isBlank() || device.protocol != com.noviahome.multiesp.MQTT_BROKER) cloud.getOrThrow()
-                else {
-                    val channel = when (pinNumber) { in 4..7 -> pinNumber - 4; in 8..11 -> pinNumber - 8; in 12..15 -> pinNumber - 12; in 16..19 -> pinNumber - 16; else -> -1 }
-                    require(channel in 0..3) { "Virtual Pin otomatisasi tidak dikenal" }
-                    // A timer command may have reached the ESP32 even when its MQTT ACK was lost.
-                    // Verify the retained state before issuing a second timer over the AP path.
-                    if (pinNumber in 4..7 && !value.equals("CANCEL", true)) {
-                        val requested = value.split(',')
-                        val requestedTarget = requested.firstOrNull()?.trim()?.equals("ON", true) == true
-                        val cloudState = (adapterFor(device) as? MqttBrokerAdapter)
-                            ?.readAutomationPin(20 + channel)
-                            ?.getOrNull()
-                        val fields = cloudState?.split(',')
-                        val alreadyApplied = fields != null && fields.size >= 4 &&
-                            fields[1] == "1" && (fields[3] == "1") == requestedTarget &&
-                            (fields[2].toLongOrNull() ?: 0L) > 0L
-                        if (alreadyApplied) return@runCatching
-                    }
-                    val local = when (pinNumber) {
-                        in 4..7 -> if (value.equals("CANCEL", true)) localFallback.cancelTimer(localAddress, channel) else {
-                            val p = value.split(','); require(p.size == 2); localFallback.timer(localAddress, channel, p[0].equals("ON", true), p[1].toLong())
-                        }
-                        in 8..11 -> localFallback.schedule(localAddress, device.deviceId, channel, onMinute = value.toInt())
-                        in 12..15 -> localFallback.schedule(localAddress, device.deviceId, channel, offMinute = value.toInt())
-                        else -> localFallback.schedule(localAddress, device.deviceId, channel, enabled = value == "1")
-                    }
-                    local.getOrThrow()
-                }
+                require(channelIndex in 0..3) { "Channel harus CH1–CH4" }
+                val cloud = (adapterFor(device) as MqttBrokerAdapter).cancelTimer(channelIndex + 1)
+                if (cloud.isSuccess || localAddress.isBlank()) cloud.getOrThrow()
+                else localFallback.cancelTimer(localAddress, channelIndex).getOrThrow()
             }
         }
 
-    suspend fun writeSchedule(device: EspDeviceEntity, channel: Int, enabled: Boolean,
-                              onMinute: Int, offMinute: Int, localAddress: String = ""): Result<Unit> =
-        commandLock(device.id).withLock {
-            val cloud = runCatching {
-                require(channel in 0..3) { "Channel harus CH1–CH4" }
-                require(onMinute in 0..1439 && offMinute in 0..1439 && onMinute != offMinute) { "Jam jadwal belum valid" }
-                when (val adapter = adapterFor(device)) {
-                    is MqttBrokerAdapter -> adapter.writeSchedule(channel + 1, enabled, onMinute, offMinute).getOrThrow()
-                    is BlynkHttpAdapter -> {
-                        adapter.writeAutomationPin(8 + channel, onMinute.toString()).getOrThrow()
-                        adapter.writeAutomationPin(12 + channel, offMinute.toString()).getOrThrow()
-                        adapter.writeAutomationPin(16 + channel, if (enabled) "1" else "0").getOrThrow()
-                    }
-                    else -> error("Adapter tidak mendukung jadwal")
-                }
-            }
-            if (cloud.isSuccess || localAddress.isBlank() || device.protocol != com.noviahome.multiesp.MQTT_BROKER) cloud
-            else localFallback.schedule(localAddress, device.deviceId, channel, enabled, onMinute, offMinute)
-                .recoverCatching { localError ->
-                    throw IllegalStateException(
-                        "MQTT gagal (${cloud.exceptionOrNull()?.message ?: "tidak ada ACK"}); AP lokal gagal (${localError.message ?: "tidak ada respons"})",
-                        localError
-                    )
-                }
+    suspend fun writeSchedule(
+        device: EspDeviceEntity,
+        channelIndex: Int,
+        enabled: Boolean,
+        onMinute: Int,
+        offMinute: Int,
+        localAddress: String = ""
+    ): Result<Unit> = commandLock(device.id).withLock {
+        val cloud = runCatching {
+            require(channelIndex in 0..3) { "Channel harus CH1–CH4" }
+            require(onMinute in 0..1439 && offMinute in 0..1439 && onMinute != offMinute) { "Jam jadwal belum valid" }
+            (adapterFor(device) as MqttBrokerAdapter)
+                .writeSchedule(channelIndex + 1, enabled, onMinute, offMinute).getOrThrow()
         }
+        if (cloud.isSuccess || localAddress.isBlank()) cloud
+        else localFallback.schedule(localAddress, device.deviceId, channelIndex, enabled, onMinute, offMinute)
+            .recoverCatching { localError ->
+                throw IllegalStateException(
+                    "MQTT gagal (${cloud.exceptionOrNull()?.message ?: "tidak ada ACK"}); AP lokal gagal (${localError.message ?: "tidak ada respons"})",
+                    localError
+                )
+            }
+    }
 
-    suspend fun readAutomationPin(device: EspDeviceEntity, pinNumber: Int, localAddress: String = ""): Result<String> =
+    suspend fun readAutomationState(device: EspDeviceEntity, channelIndex: Int, localAddress: String = ""): Result<String> =
         readLock(device.id).withLock {
             val cloud = runCatching {
-                when (val adapter = adapterFor(device)) {
-                    is BlynkHttpAdapter -> adapter.readAutomationPin(pinNumber).getOrThrow()
-                    is MqttBrokerAdapter -> adapter.readAutomationPin(pinNumber).getOrThrow()
-                    else -> error("Adapter tidak mendukung pembacaan otomatisasi")
-                }
+                require(channelIndex in 0..3) { "Channel harus CH1–CH4" }
+                (adapterFor(device) as MqttBrokerAdapter).readAutomationState(channelIndex + 1).getOrThrow()
             }
-            if (cloud.isSuccess || localAddress.isBlank() || device.protocol != com.noviahome.multiesp.MQTT_BROKER) cloud
-            else localFallback.readAutomation(localAddress, pinNumber - 20).recoverCatching { throw cloud.exceptionOrNull() ?: it }
+            if (cloud.isSuccess || localAddress.isBlank()) cloud
+            else localFallback.readAutomation(localAddress, channelIndex).recoverCatching { throw cloud.exceptionOrNull() ?: it }
         }
 
     private suspend fun adapterFor(device: EspDeviceEntity): ProtocolAdapter = sessionLock(device.id).withLock {
@@ -146,7 +134,7 @@ class DeviceCommunicationManager {
         try {
             adapter.connect().getOrElse { cause ->
                 val detail = cause.message?.takeIf { it.isNotBlank() } ?: cause.javaClass.simpleName
-                val prefix = if (device.protocol == com.noviahome.multiesp.MQTT_BROKER) "Koneksi MQTT gagal" else "Koneksi perangkat gagal"
+                val prefix = "Koneksi MQTT gagal"
                 throw IllegalStateException("$prefix: $detail", cause)
             }
             sessions[device.id] = Session(device, adapter)

@@ -1,6 +1,7 @@
 package com.noviahome.multiesp.protocol
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.eclipse.paho.client.mqttv3.*
 import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence
@@ -97,45 +98,27 @@ class MqttBrokerAdapter(private val config: DeviceConnectionConfig) : ProtocolAd
             require(relayIndex in 0..3) { "Channel MQTT N2 hanya CH1–CH4" }
             val value = relayState[relayIndex] ?: run {
                 // Retained relay state is normally delivered immediately after subscription.
-                Thread.sleep(350)
+                delay(350)
                 relayState[relayIndex] ?: error("Status CH${relayIndex + 1} belum diterima dari MQTT")
             }
             if (value) "1" else "0"
         }
     }
 
-    suspend fun writeAutomationPin(pin: Int, value: String): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun startTimer(channel: Int, target: Boolean, minutes: Long): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            when (pin) {
-                in 4..7 -> {
-                    val channel = pin - 3
-                    if (value.equals("CANCEL", true)) {
-                        command("timer", JSONObject().put("channel", channel).put("action", "cancel"))
-                    } else {
-                        val parts = value.split(',')
-                        require(parts.size == 2) { "Format timer tidak valid" }
-                        val target = parts[0].trim().equals("ON", true)
-                        val minutes = parts[1].trim().toLongOrNull() ?: 0L
-                        require(minutes in 1..10080) { "Durasi timer harus 1–10080 menit" }
-                        command("timer", JSONObject().put("channel", channel).put("action", "start")
-                            .put("target", target).put("durationMs", minutes * 60_000L))
-                        timerTargets[channel] = target
-                    }
-                }
-                in 8..11 -> {
-                    val ch = pin - 7; val state = automationState.getOrPut(ch) { JSONObject() }
-                    state.put("scheduleOn", value.toInt()); publishSchedule(ch, state)
-                }
-                in 12..15 -> {
-                    val ch = pin - 11; val state = automationState.getOrPut(ch) { JSONObject() }
-                    state.put("scheduleOff", value.toInt()); publishSchedule(ch, state)
-                }
-                in 16..19 -> {
-                    val ch = pin - 15; val state = automationState.getOrPut(ch) { JSONObject() }
-                    state.put("scheduleEnabled", value == "1"); publishSchedule(ch, state)
-                }
-                else -> error("Virtual Pin otomatisasi tidak didukung: V$pin")
-            }
+            require(channel in 1..4) { "Channel MQTT N2 hanya CH1–CH4" }
+            require(minutes in 1..10080) { "Durasi timer harus 1–10080 menit" }
+            command("timer", JSONObject().put("channel", channel).put("action", "start")
+                .put("target", target).put("durationMs", minutes * 60_000L))
+            timerTargets[channel] = target
+        }
+    }
+
+    suspend fun cancelTimer(channel: Int): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(channel in 1..4) { "Channel MQTT N2 hanya CH1–CH4" }
+            command("timer", JSONObject().put("channel", channel).put("action", "cancel"))
         }
     }
 
@@ -160,14 +143,14 @@ class MqttBrokerAdapter(private val config: DeviceConnectionConfig) : ProtocolAd
             .put("onMinute", on).put("offMinute", off))
     }
 
-    suspend fun readAutomationPin(pin: Int): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun readAutomationState(channel: Int): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val ch = when (pin) { in 20..23 -> pin - 19; else -> error("Virtual Pin status tidak valid") }
-            val s = automationState[ch] ?: error("Status otomatisasi belum diterima dari MQTT")
+            require(channel in 1..4) { "Channel MQTT N2 hanya CH1–CH4" }
+            val s = automationState[channel] ?: error("Status otomatisasi CH$channel belum diterima dari MQTT")
             val timer = s.optBoolean("timerActive")
             val remaining = s.optLong("remainingMs") / 1000L
-            // Keep the legacy screen's six-column representation, restoring target from retained firmware state.
-            val target = if (s.has("timerTarget")) s.optBoolean("timerTarget") else (timerTargets[ch] == true)
+            // Keep the compact six-field automation status, restoring target from retained firmware state.
+            val target = if (s.has("timerTarget")) s.optBoolean("timerTarget") else (timerTargets[channel] == true)
             listOf(if (s.optBoolean("scheduleEnabled")) "1" else "0", if (timer) "1" else "0",
                 remaining.toString(), if (target) "1" else "0", s.optInt("scheduleOn", 420).toString(),
                 s.optInt("scheduleOff", 1320).toString()).joinToString(",")
