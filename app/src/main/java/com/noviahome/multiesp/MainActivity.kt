@@ -1,6 +1,8 @@
 package com.noviahome.multiesp
 
 import android.os.Bundle
+import android.content.ComponentName
+import android.content.pm.PackageManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebResourceRequest
@@ -48,6 +50,7 @@ import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.WifiOff
@@ -154,9 +157,45 @@ private val PremiumLightColors = lightColorScheme(
     onErrorContainer = Color(0xFF991B1B)
 )
 
+private fun brandIconVector(iconId: String): ImageVector = when (iconId) {
+    "home" -> Icons.Default.Home
+    "bolt" -> Icons.Default.Bolt
+    "security" -> Icons.Default.Security
+    else -> Icons.Default.Hub
+}
+
+/** Switches launcher aliases without restarting the running activity. */
+private fun applyLauncherIcon(context: android.content.Context, requestedIcon: String) {
+    val selected = requestedIcon.lowercase().takeIf { it in setOf("home", "hub", "bolt", "security") } ?: "home"
+    val aliases = mapOf(
+        "home" to ComponentName(context, "${context.packageName}.LauncherHome"),
+        "hub" to ComponentName(context, "${context.packageName}.LauncherHub"),
+        "bolt" to ComponentName(context, "${context.packageName}.LauncherBolt"),
+        "security" to ComponentName(context, "${context.packageName}.LauncherSecurity")
+    )
+    val packageManager = context.packageManager
+    // Enable the new launcher entry first so the app never temporarily loses its launcher icon.
+    aliases[selected]?.let {
+        packageManager.setComponentEnabledSetting(
+            it,
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+            PackageManager.DONT_KILL_APP
+        )
+    }
+    aliases.filterKeys { it != selected }.values.forEach { component ->
+        packageManager.setComponentEnabledSetting(
+            component,
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            PackageManager.DONT_KILL_APP
+        )
+    }
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val savedBrandIcon = getSharedPreferences("novia_brand", MODE_PRIVATE).getString("brand_icon", "home") ?: "home"
+        applyLauncherIcon(this, savedBrandIcon)
         enableEdgeToEdge()
         setContent {
             NoviaApp()
@@ -199,6 +238,9 @@ fun NoviaApp() {
     }
     var brandName by remember {
         mutableStateOf(brandPrefs.getString("brand_name", "N2 HOME")?.trim().orEmpty().ifBlank { "N2 HOME" })
+    }
+    var brandIconId by remember {
+        mutableStateOf(brandPrefs.getString("brand_icon", "home")?.takeIf { it in setOf("home", "hub", "bolt", "security") } ?: "home")
     }
     var brandDialogOpen by remember { mutableStateOf(false) }
     val themeConfig = remember { NoviaThemeConfig() }
@@ -446,7 +488,7 @@ fun NoviaApp() {
                                     modifier = Modifier.size(42.dp).clip(RoundedCornerShape(14.dp))
                                         .background(Color.White.copy(alpha = 0.16f)),
                                     contentAlignment = Alignment.Center
-                                ) { Icon(Icons.Default.Hub, contentDescription = null, tint = brandForeground, modifier = Modifier.size(24.dp)) }
+                                ) { Icon(brandIconVector(brandIconId), contentDescription = "Ikon brand", tint = brandForeground, modifier = Modifier.size(24.dp)) }
                                 Text(
                                     brandName,
                                     color = brandForeground,
@@ -584,8 +626,8 @@ fun NoviaApp() {
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        Icons.Default.Hub,
-                                        contentDescription = null,
+                                        brandIconVector(brandIconId),
+                                        contentDescription = "Ikon brand",
                                         tint = Color.White,
                                         modifier = Modifier.size(22.dp)
                                     )
@@ -908,14 +950,21 @@ fun NoviaApp() {
 
         if (brandDialogOpen) {
             var editedBrand by remember(brandDialogOpen, brandName) { mutableStateOf(brandName) }
+            var editedIcon by remember(brandDialogOpen, brandIconId) { mutableStateOf(brandIconId) }
+            val iconOptions = listOf(
+                "home" to ("Home" to Icons.Default.Home),
+                "hub" to ("Hub" to Icons.Default.Hub),
+                "bolt" to ("Energi" to Icons.Default.Bolt),
+                "security" to ("Shield" to Icons.Default.Security)
+            )
             AlertDialog(
                 onDismissRequest = { brandDialogOpen = false },
-                icon = { Icon(Icons.Default.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                icon = { Icon(brandIconVector(brandIconId), contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                 title = { Text("Identitas Dashboard", fontWeight = FontWeight.Bold) },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
-                            "Nama ini akan ditampilkan seragam di header dan sidebar.",
+                            "Nama dan ikon ini akan digunakan bersama di header, sidebar, serta ikon aplikasi Android.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -928,6 +977,44 @@ fun NoviaApp() {
                             supportingText = { Text("${editedBrand.length}/24 karakter") },
                             modifier = Modifier.fillMaxWidth()
                         )
+                        Text("Pilih ikon brand & aplikasi", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            iconOptions.forEach { (id, option) ->
+                                val selected = editedIcon == id
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+                                        .clickable { editedIcon = id }
+                                        .padding(vertical = 9.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        option.second,
+                                        contentDescription = option.first,
+                                        tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(23.dp)
+                                    )
+                                    Text(
+                                        option.first,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            "Ikon layar utama Android mungkin perlu beberapa saat untuk diperbarui oleh launcher.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 },
                 confirmButton = {
@@ -935,9 +1022,14 @@ fun NoviaApp() {
                         val normalized = editedBrand.trim().replace(Regex("\\s+"), " ")
                         if (normalized.isNotBlank()) {
                             brandName = normalized
-                            brandPrefs.edit().putString("brand_name", normalized).apply()
+                            brandIconId = editedIcon
+                            brandPrefs.edit()
+                                .putString("brand_name", normalized)
+                                .putString("brand_icon", editedIcon)
+                                .apply()
+                            applyLauncherIcon(context, editedIcon)
                             brandDialogOpen = false
-                            Toast.makeText(context, "Nama dashboard disimpan", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "Identitas dan ikon brand disimpan", Toast.LENGTH_SHORT).show()
                         } else {
                             Toast.makeText(context, "Nama brand tidak boleh kosong", Toast.LENGTH_SHORT).show()
                         }
