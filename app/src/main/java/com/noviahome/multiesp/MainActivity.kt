@@ -129,23 +129,23 @@ data class DeviceInput(
 )
 
 private val PremiumDarkColors = darkColorScheme(
-    primary = Color(0xFF10A37F),
-    onPrimary = Color(0xFF032522),
-    primaryContainer = Color(0xFF174D42),
-    onPrimaryContainer = Color(0xFFC7FFF6),
-    secondary = Color(0xFF19C37D),
-    onSecondary = Color(0xFF042F1E),
-    secondaryContainer = Color(0xFF0D4A33),
-    onSecondaryContainer = Color(0xFFC8F7E3),
-    tertiary = Color(0xFFFBBF24),
-    background = Color(0xFF212121),
-    onBackground = Color(0xFFF1F5F9),
-    surface = Color(0xFF2F2F2F),
-    onSurface = Color(0xFFF1F5F9),
-    surfaceVariant = Color(0xFF3A3A3A),
-    onSurfaceVariant = Color(0xFF94A3B8),
-    outline = Color(0xFF565656),
-    outlineVariant = Color(0xFF424242),
+    primary = Color(0xFF63D6B5),
+    onPrimary = Color(0xFF062B25),
+    primaryContainer = Color(0xFF17483F),
+    onPrimaryContainer = Color(0xFFD1FAEC),
+    secondary = Color(0xFF8ADCC5),
+    onSecondary = Color(0xFF082F27),
+    secondaryContainer = Color(0xFF1D5146),
+    onSecondaryContainer = Color(0xFFD8F8EC),
+    tertiary = Color(0xFFE8BD72),
+    background = Color(0xFF111A1C),
+    onBackground = Color(0xFFEAF2F0),
+    surface = Color(0xFF192326),
+    onSurface = Color(0xFFEAF2F0),
+    surfaceVariant = Color(0xFF243135),
+    onSurfaceVariant = Color(0xFFA4B5B4),
+    outline = Color(0xFF46595A),
+    outlineVariant = Color(0xFF304144),
     error = Color(0xFFF87171),
     onError = Color(0xFF450A0A),
     errorContainer = Color(0xFF7F1D1D),
@@ -153,23 +153,23 @@ private val PremiumDarkColors = darkColorScheme(
 )
 
 private val PremiumLightColors = lightColorScheme(
-    primary = Color(0xFF10A37F),
+    primary = Color(0xFF087F68),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFD7F5E9),
-    onPrimaryContainer = Color(0xFF063D39),
-    secondary = Color(0xFF19C37D),
+    primaryContainer = Color(0xFFDDF4EC),
+    onPrimaryContainer = Color(0xFF073D33),
+    secondary = Color(0xFF279A80),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFD1FAE5),
-    onSecondaryContainer = Color(0xFF065F46),
-    tertiary = Color(0xFFD97706),
-    background = Color(0xFFF7F7F8),
-    onBackground = Color(0xFF102321),
+    secondaryContainer = Color(0xFFDDF2EA),
+    onSecondaryContainer = Color(0xFF124D40),
+    tertiary = Color(0xFFB77932),
+    background = Color(0xFFF3F7F6),
+    onBackground = Color(0xFF172B29),
     surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF102321),
-    surfaceVariant = Color(0xFFECEDEF),
-    onSurfaceVariant = Color(0xFF5F6368),
-    outline = Color(0xFFD3D5D8),
-    outlineVariant = Color(0xFFE5E7E9),
+    onSurface = Color(0xFF172B29),
+    surfaceVariant = Color(0xFFEAF1EF),
+    onSurfaceVariant = Color(0xFF647572),
+    outline = Color(0xFFD2DFDB),
+    outlineVariant = Color(0xFFE3ECE8),
     error = Color(0xFFDC2626),
     onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFFFEE2E2),
@@ -842,7 +842,7 @@ fun NoviaApp() {
             topBar = {
                 if (!localModeOpen) Surface(
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-                    shadowElevation = 2.dp
+                    shadowElevation = 1.dp
                 ) {
                     TopAppBar(
                         navigationIcon = {
@@ -926,7 +926,7 @@ fun NoviaApp() {
                     NavigationBar(
                         containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
                         contentColor = MaterialTheme.colorScheme.onSurface,
-                        tonalElevation = 10.dp,
+                        tonalElevation = 4.dp,
                         windowInsets = NavigationBarDefaults.windowInsets
                     ) {
                         val destinations = listOf(
@@ -973,7 +973,7 @@ fun NoviaApp() {
                     ScrollableTabRow(
                         selectedTabIndex = selectedDeviceIndex,
                         edgePadding = 16.dp,
-                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
+                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
                         contentColor = MaterialTheme.colorScheme.primary,
                         divider = {}
                     ) {
@@ -2377,9 +2377,10 @@ private fun PremiumRelayDashboard(
     Column(verticalArrangement = Arrangement.spacedBy(themeConfig.spacing.dp)) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(themeConfig.cardRadius.dp),
+            shape = RoundedCornerShape((themeConfig.cardRadius + 3).dp),
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.82f)),
+            shadowElevation = 2.dp
         ) {
             Column(
                 modifier = Modifier
@@ -2496,13 +2497,13 @@ private fun PremiumRelayDashboard(
                     val accent = if (isOn) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
                     Surface(
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(themeConfig.cardRadius.dp),
-                        color = if (isOn) MaterialTheme.colorScheme.secondary.copy(alpha = 0.09f) else MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, if (isOn) MaterialTheme.colorScheme.secondary.copy(alpha = 0.42f) else MaterialTheme.colorScheme.outlineVariant)
+                        shape = RoundedCornerShape((themeConfig.cardRadius + 2).dp),
+                        color = if (isOn) MaterialTheme.colorScheme.secondary.copy(alpha = 0.085f) else MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, if (isOn) MaterialTheme.colorScheme.secondary.copy(alpha = 0.34f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.9f))
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 15.dp, vertical = 15.dp),
-                            verticalArrangement = Arrangement.spacedBy(13.dp)
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                                 Box(
@@ -2601,17 +2602,17 @@ fun DeviceCard(
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(
             width = 1.dp,
             color = if (online == true) {
-                MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)
+                MaterialTheme.colorScheme.secondary.copy(alpha = 0.28f)
             } else {
-                MaterialTheme.colorScheme.outlineVariant
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.82f)
             }
         ),
-        shadowElevation = 3.dp
+        shadowElevation = 4.dp
     ) {
         Column(
             modifier = Modifier.padding(16.dp)
@@ -2879,9 +2880,9 @@ private fun RelayControlRow(
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         color = rowBg,
-        border = BorderStroke(1.dp, borderColor)
+        border = BorderStroke(1.dp, borderColor.copy(alpha = 0.9f))
     ) {
         Row(
             modifier = Modifier
@@ -2989,7 +2990,7 @@ private fun HistoryDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(26.dp),
         icon = {
             Icon(
                 Icons.Default.History,
@@ -3025,8 +3026,8 @@ private fun HistoryDialog(
                     items(events, key = { it.id }) { event ->
                         val isCommand = event.eventType == "COMMAND"
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                            shape = RoundedCornerShape(15.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.34f),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
                             Row(
@@ -3159,7 +3160,7 @@ fun DeviceConfigDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(26.dp),
         icon = {
             Icon(
                 Icons.Default.Settings,
@@ -3403,7 +3404,7 @@ fun ConfigField(
         onValueChange = onChange,
         label = { Text(label) },
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(15.dp),
         singleLine = !label.contains("Topic", ignoreCase = true) &&
             !label.contains("Nama relay", ignoreCase = true),
         visualTransformation = if (secret && !passwordVisible) {
