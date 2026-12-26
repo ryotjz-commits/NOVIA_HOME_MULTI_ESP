@@ -4,6 +4,11 @@ import android.os.Bundle
 import android.net.Uri
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Rect
+import android.graphics.RectF
 import android.content.Intent
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
@@ -37,6 +42,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -86,6 +92,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -216,13 +223,81 @@ private fun readUserImage(context: android.content.Context, uri: Uri): Bitmap? =
     null
 }
 
-/** Creates/updates a launcher shortcut with an independent user-selected image. */
-private fun pinCustomAppShortcut(context: android.content.Context, imageUri: Uri): Boolean {
+/** Visual preferences are stored independently for Brand and App shortcut icons. */
+private data class CustomIconStyle(
+    val shape: String = "circle",
+    val borderEnabled: Boolean = true,
+    val borderWidthDp: Float = 2f,
+    val borderColor: Int = 0xFF10A37F.toInt(),
+    val backgroundColor: Int = 0x00000000
+)
+
+private fun loadIconStyle(prefs: android.content.SharedPreferences, prefix: String): CustomIconStyle = CustomIconStyle(
+    shape = prefs.getString("${prefix}_shape", "circle")?.takeIf { it == "circle" || it == "rounded" } ?: "circle",
+    borderEnabled = prefs.getBoolean("${prefix}_border_enabled", true),
+    borderWidthDp = prefs.getFloat("${prefix}_border_width", 2f).coerceIn(0f, 8f),
+    borderColor = prefs.getInt("${prefix}_border_color", 0xFF10A37F.toInt()),
+    backgroundColor = prefs.getInt("${prefix}_background_color", 0x00000000)
+)
+
+private fun saveIconStyle(prefs: android.content.SharedPreferences, prefix: String, style: CustomIconStyle) {
+    prefs.edit()
+        .putString("${prefix}_shape", style.shape)
+        .putBoolean("${prefix}_border_enabled", style.borderEnabled)
+        .putFloat("${prefix}_border_width", style.borderWidthDp)
+        .putInt("${prefix}_border_color", style.borderColor)
+        .putInt("${prefix}_background_color", style.backgroundColor)
+        .apply()
+}
+
+private fun iconPath(shape: String, size: Float, inset: Float = 0f): Path {
+    val bounds = RectF(inset, inset, size - inset, size - inset)
+    return Path().apply {
+        if (shape == "circle") addCircle(size / 2f, size / 2f, (size / 2f) - inset, Path.Direction.CW)
+        else addRoundRect(bounds, size * 0.22f, size * 0.22f, Path.Direction.CW)
+    }
+}
+
+/** Crops a selected image to fill a styled square/circle shortcut bitmap. */
+private fun createStyledShortcutBitmap(context: android.content.Context, imageUri: Uri, style: CustomIconStyle): Bitmap? {
+    val source = readUserImage(context, imageUri) ?: return null
+    val size = 384
+    val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(output)
+    if (style.backgroundColor ushr 24 != 0) canvas.drawColor(style.backgroundColor)
+
+    val scale = maxOf(size.toFloat() / source.width, size.toFloat() / source.height)
+    val cropWidth = size / scale
+    val cropHeight = size / scale
+    val left = (source.width - cropWidth) / 2f
+    val top = (source.height - cropHeight) / 2f
+    val sourceRect = Rect(left.toInt(), top.toInt(), (left + cropWidth).toInt(), (top + cropHeight).toInt())
+    val destination = RectF(0f, 0f, size.toFloat(), size.toFloat())
+    val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    canvas.save()
+    canvas.clipPath(iconPath(style.shape, size.toFloat()))
+    canvas.drawBitmap(source, sourceRect, destination, imagePaint)
+    canvas.restore()
+
+    if (style.borderEnabled && style.borderWidthDp > 0f) {
+        val density = context.resources.displayMetrics.density
+        val stroke = (style.borderWidthDp * density).coerceIn(1f, size / 8f)
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = style.borderColor
+            this.style = Paint.Style.STROKE
+            strokeWidth = stroke
+        }
+        canvas.drawPath(iconPath(style.shape, size.toFloat(), stroke / 2f), borderPaint)
+    }
+    return output
+}
+
+/** Creates/updates a launcher shortcut with an independent styled user-selected image. */
+private fun pinCustomAppShortcut(context: android.content.Context, imageUri: Uri, style: CustomIconStyle): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
     val manager = context.getSystemService(ShortcutManager::class.java) ?: return false
     if (!manager.isRequestPinShortcutSupported) return false
-    val bitmap = readUserImage(context, imageUri) ?: return false
-    val iconBitmap = Bitmap.createScaledBitmap(bitmap, 384, 384, true)
+    val iconBitmap = createStyledShortcutBitmap(context, imageUri, style) ?: return false
     val launchIntent = Intent(context, MainActivity::class.java).apply {
         action = Intent.ACTION_VIEW
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -237,15 +312,94 @@ private fun pinCustomAppShortcut(context: android.content.Context, imageUri: Uri
 }
 
 @Composable
-private fun BrandImage(uriString: String?, modifier: Modifier = Modifier, fallback: @Composable () -> Unit) {
+private fun StyledIconImage(
+    uriString: String?,
+    style: CustomIconStyle,
+    modifier: Modifier = Modifier,
+    fallback: @Composable () -> Unit
+) {
     val context = LocalContext.current
     val bitmap = remember(uriString) {
         uriString?.let { runCatching { readUserImage(context, Uri.parse(it)) }.getOrNull() }
     }
-    if (bitmap != null) {
-        Image(bitmap = bitmap.asImageBitmap(), contentDescription = "Gambar ikon brand", modifier = modifier)
-    } else {
-        Box(modifier = modifier, contentAlignment = Alignment.Center) { fallback() }
+    val shape = if (style.shape == "circle") CircleShape else RoundedCornerShape(22.dp)
+    val borderModifier = if (style.borderEnabled && style.borderWidthDp > 0f) {
+        Modifier.border(style.borderWidthDp.dp, Color(style.borderColor), shape)
+    } else Modifier
+    Box(
+        modifier = modifier.clip(shape).background(Color(style.backgroundColor)).then(borderModifier),
+        contentAlignment = Alignment.Center
+    ) {
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = "Ikon custom",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+        } else {
+            fallback()
+        }
+    }
+}
+
+private val IconStyleColors = listOf(
+    "Hijau" to 0xFF10A37F.toInt(),
+    "Putih" to 0xFFFFFFFF.toInt(),
+    "Hitam" to 0xFF202124.toInt(),
+    "Biru" to 0xFF2563EB.toInt(),
+    "Emas" to 0xFFF59E0B.toInt()
+)
+
+@Composable
+private fun IconStyleEditor(style: CustomIconStyle, onChange: (CustomIconStyle) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Bentuk ikon", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = style.shape == "circle", onClick = { onChange(style.copy(shape = "circle")) }, label = { Text("Bulat") })
+            FilterChip(selected = style.shape == "rounded", onClick = { onChange(style.copy(shape = "rounded")) }, label = { Text("Rounded") })
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Border", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                Text("Garis tepi ikon", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = style.borderEnabled, onCheckedChange = { onChange(style.copy(borderEnabled = it)) })
+        }
+        if (style.borderEnabled) {
+            Text("Ketebalan ${"%.1f".format(java.util.Locale.US, style.borderWidthDp)} dp", style = MaterialTheme.typography.labelSmall)
+            Slider(value = style.borderWidthDp, onValueChange = { onChange(style.copy(borderWidthDp = it)) }, valueRange = 0.5f..8f)
+            Text("Warna border", style = MaterialTheme.typography.labelMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                IconStyleColors.forEach { (_, color) ->
+                    Box(
+                        Modifier.size(27.dp).clip(CircleShape).background(Color(color))
+                            .border(if (style.borderColor == color) 3.dp else 1.dp, if (style.borderColor == color) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape)
+                            .clickable { onChange(style.copy(borderColor = color)) }
+                    )
+                }
+            }
+        }
+        Text("Background", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(
+                Modifier.size(27.dp).clip(CircleShape).background(
+                    Brush.linearGradient(listOf(Color.LightGray, Color.White, Color.LightGray))
+                ).border(if (style.backgroundColor == 0) 3.dp else 1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                    .clickable { onChange(style.copy(backgroundColor = 0x00000000)) }
+            )
+            Text("Transparan", style = MaterialTheme.typography.labelSmall)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            IconStyleColors.forEach { (_, color) ->
+                Box(
+                    Modifier.size(27.dp).clip(CircleShape).background(Color(color))
+                        .border(if (style.backgroundColor == color) 3.dp else 1.dp, if (style.backgroundColor == color) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape)
+                        .clickable { onChange(style.copy(backgroundColor = color)) }
+                )
+            }
+        }
+        Text("Gambar menggunakan mode Full / Cover agar memenuhi area ikon.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -300,6 +454,8 @@ fun NoviaApp() {
     }
     var brandImageUri by remember { mutableStateOf(brandPrefs.getString("brand_image_uri", null)) }
     var appImageUri by remember { mutableStateOf(brandPrefs.getString("app_image_uri", null)) }
+    var brandIconStyle by remember { mutableStateOf(loadIconStyle(brandPrefs, "brand_style")) }
+    var appIconStyle by remember { mutableStateOf(loadIconStyle(brandPrefs, "app_style")) }
     var brandDialogOpen by remember { mutableStateOf(false) }
     var appIconDialogOpen by remember { mutableStateOf(false) }
     val brandImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -315,7 +471,7 @@ fun NoviaApp() {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             appImageUri = uri.toString()
             brandPrefs.edit().putString("app_image_uri", uri.toString()).apply()
-            val pinned = pinCustomAppShortcut(context, uri)
+            val pinned = pinCustomAppShortcut(context, uri, appIconStyle)
             val message = if (pinned) "Permintaan shortcut ikon custom dikirim ke launcher" else "Launcher tidak mendukung pin shortcut atau gambar tidak dapat dibaca"
             Toast.makeText(context, message, Toast.LENGTH_LONG).show()
         }
@@ -566,7 +722,7 @@ fun NoviaApp() {
                                         .background(Color.White.copy(alpha = 0.16f)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    BrandImage(brandImageUri, Modifier.fillMaxSize().padding(8.dp)) {
+                                    StyledIconImage(brandImageUri, brandIconStyle, Modifier.fillMaxSize().padding(1.dp)) {
                                         Icon(brandIconVector(brandIconId), contentDescription = "Ikon brand", tint = brandForeground, modifier = Modifier.size(24.dp))
                                     }
                                 }
@@ -716,7 +872,7 @@ fun NoviaApp() {
                                         ),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    BrandImage(brandImageUri, Modifier.fillMaxSize().padding(7.dp)) {
+                                    StyledIconImage(brandImageUri, brandIconStyle, Modifier.fillMaxSize().padding(1.dp)) {
                                         Icon(brandIconVector(brandIconId), contentDescription = "Ikon brand", tint = Color.White, modifier = Modifier.size(22.dp))
                                     }
                                 }
@@ -1050,7 +1206,7 @@ fun NoviaApp() {
                 icon = { Icon(brandIconVector(brandIconId), contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                 title = { Text("Identitas Dashboard", fontWeight = FontWeight.Bold) },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(modifier = Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
                             "Nama brand dan gambar ikon ini hanya berlaku untuk Dashboard dan Sidebar. Ikon aplikasi diatur terpisah.",
                             style = MaterialTheme.typography.bodySmall,
@@ -1083,7 +1239,7 @@ fun NoviaApp() {
                         }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Box(Modifier.size(54.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
-                                BrandImage(brandImageUri, Modifier.fillMaxSize().padding(5.dp)) {
+                                StyledIconImage(brandImageUri, brandIconStyle, Modifier.fillMaxSize().padding(1.dp)) {
                                     Icon(brandIconVector(editedIcon), contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(28.dp))
                                 }
                             }
@@ -1094,6 +1250,11 @@ fun NoviaApp() {
                         }
                         OutlinedButton(onClick = { brandImagePicker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth()) {
                             Text("Pilih gambar dari Galeri")
+                        }
+                        Text("Tampilan Ikon Brand", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        IconStyleEditor(brandIconStyle) { updated ->
+                            brandIconStyle = updated
+                            saveIconStyle(brandPrefs, "brand_style", updated)
                         }
                         if (brandImageUri != null) {
                             TextButton(onClick = {
@@ -1132,11 +1293,11 @@ fun NoviaApp() {
                 icon = { Icon(Icons.Default.Home, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                 title = { Text("Ikon Aplikasi Android", fontWeight = FontWeight.Bold) },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(modifier = Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Pilih gambar sendiri untuk shortcut N2 HOME di layar utama Android. Pengaturan ini terpisah dari ikon Brand.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Box(Modifier.size(58.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-                                BrandImage(appImageUri, Modifier.fillMaxSize().padding(4.dp)) {
+                                StyledIconImage(appImageUri, appIconStyle, Modifier.fillMaxSize().padding(1.dp)) {
                                     Icon(Icons.Default.Home, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(30.dp))
                                 }
                             }
@@ -1147,6 +1308,19 @@ fun NoviaApp() {
                         }
                         OutlinedButton(onClick = { appImagePicker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth()) {
                             Text("Pilih gambar aplikasi dari Galeri")
+                        }
+                        Text("Tampilan Ikon Aplikasi", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        IconStyleEditor(appIconStyle) { updated ->
+                            appIconStyle = updated
+                            saveIconStyle(brandPrefs, "app_style", updated)
+                        }
+                        if (appImageUri != null) {
+                            OutlinedButton(onClick = {
+                                val pinned = pinCustomAppShortcut(context, Uri.parse(appImageUri!!), appIconStyle)
+                                Toast.makeText(context, if (pinned) "Permintaan shortcut custom dikirim" else "Launcher tidak mendukung pin shortcut", Toast.LENGTH_LONG).show()
+                            }, modifier = Modifier.fillMaxWidth()) {
+                                Text("Terapkan / Perbarui Shortcut")
+                            }
                         }
                         Text("Catatan: ini membuat shortcut custom. Ikon aplikasi utama yang dikelola launcher tidak selalu bisa diganti langsung oleh Android.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
