@@ -11,17 +11,12 @@ import android.widget.RemoteViews
 import com.noviahome.multiesp.DeviceDatabase
 import com.noviahome.multiesp.EspDeviceEntity
 import com.noviahome.multiesp.MainActivity
-import com.noviahome.multiesp.LocalEspCommandClient
-import com.noviahome.multiesp.MQTT_BROKER
 import com.noviahome.multiesp.R
 import com.noviahome.multiesp.protocol.DeviceCommunicationManager
-import com.noviahome.multiesp.protocol.MqttBrokerAdapter
-import com.noviahome.multiesp.protocol.ProtocolAdapterFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -58,9 +53,9 @@ class NoviaWidgetProvider : AppWidgetProvider() {
                         when (action) {
                             ACTION_RELAY -> communication.setRelay(device, channel,
                                 intent.getBooleanExtra(EXTRA_STATE, false), localIp).getOrThrow()
-                            ACTION_TIMER_ON -> communication.writeAutomationPin(device, 4 + channel, "ON,15", localIp).getOrThrow()
-                            ACTION_TIMER_OFF -> communication.writeAutomationPin(device, 4 + channel, "OFF,15", localIp).getOrThrow()
-                            ACTION_TIMER_CANCEL -> communication.writeAutomationPin(device, 4 + channel, "CANCEL", localIp).getOrThrow()
+                            ACTION_TIMER_ON -> communication.startTimer(device, channel, true, 15L, localIp).getOrThrow()
+                            ACTION_TIMER_OFF -> communication.startTimer(device, channel, false, 15L, localIp).getOrThrow()
+                            ACTION_TIMER_CANCEL -> communication.cancelTimer(device, channel, localIp).getOrThrow()
                             ACTION_SCHEDULE_TOGGLE -> {
                                 val currentlyEnabled = intent.getBooleanExtra(EXTRA_STATE, false)
                                 val onMinute = intent.getIntExtra(EXTRA_ON_MINUTE, 420).coerceIn(0, 1439)
@@ -121,59 +116,32 @@ class NoviaWidgetProvider : AppWidgetProvider() {
                 val automation = MutableList(4) { "0,0,0,0,420,1320" }
                 var connection = "Belum terhubung"
                 var errorText = ""
-                if (device != null && device.protocol == MQTT_BROKER) {
-                    val local = LocalEspCommandClient()
-                    val adapter = runCatching { ProtocolAdapterFactory.create(device) as MqttBrokerAdapter }.getOrNull()
-                    val cloudConnected = adapter?.connect()?.isSuccess == true
-                    if (cloudConnected && adapter != null) {
-                        for (i in 0 until minOf(4, device.relayCount)) {
-                            adapter.read(i).onSuccess {
-                                relay[i] = it == "1" || it.equals("ON", true)
+                if (device != null) {
+                    // Use the same MQTT-first communication layer as the main app.
+                    // It owns local AP fallback and prevents the widget from depending
+                    // on retired protocol-specific APIs.
+                    val communication = DeviceCommunicationManager()
+                    try {
+                        val relayCount = minOf(4, device.relayCount.coerceAtLeast(0))
+                        for (i in 0 until relayCount) {
+                            communication.readRelay(device, i, localIp).onSuccess { value ->
+                                relay[i] = value == "1" || value.equals("ON", true)
                                 known[i] = true
                             }
-                            var automationRead: String? = null
-                            repeat(3) { attempt ->
-                                if (automationRead == null) {
-                                    adapter.readAutomationPin(20 + i).onSuccess { automationRead = it }
-                                    if (automationRead == null && attempt < 2) delay(350)
-                                }
+                            communication.readAutomationState(device, i, localIp).onSuccess { value ->
+                                automation[i] = value
                             }
-                            if (automationRead != null) automation[i] = automationRead!!
                         }
-                        connection = if (adapter.isDeviceOnlineNow()) "MQTT · ESP32 online" else "MQTT terhubung · ESP32 offline"
-                        adapter.disconnect()
-                    } else {
-                        errorText = "MQTT tidak tersedia"
-                    }
-                    if (known.take(device.relayCount).any { !it }) {
-                        local.readRelayStates(localIp).onSuccess { states ->
-                            states.take(4).forEachIndexed { i, value ->
-                                if (value != null && !known[i]) { relay[i] = value; known[i] = true }
-                            }
-                            if (known.take(device.relayCount).any { it }) connection = "AP lokal · ESP32 terjangkau"
+                        val reachable = communication.isHardwareConnected(device, localIp).getOrDefault(false)
+                        connection = if (reachable || known.take(relayCount).any { it }) {
+                            "ESP32 terjangkau"
+                        } else {
+                            errorText = "MQTT dan AP lokal tidak tersedia"
+                            "Perangkat offline"
                         }
+                    } finally {
+                        runCatching { communication.disconnect(device.id) }
                     }
-                    for (i in 0 until minOf(4, device.relayCount)) {
-                        if (automation[i] == "0,0,0,0,420,1320") {
-                            local.readAutomation(localIp, i).onSuccess { automation[i] = it }
-                        }
-                    }
-                    if (connection == "Belum terhubung" || connection.startsWith("MQTT terhubung · ESP32 offline")) {
-                        if (known.take(device.relayCount).any { it }) connection = "AP lokal · ESP32 terjangkau"
-                    }
-                } else if (device != null) {
-                    val communication = DeviceCommunicationManager()
-                    for (i in 0 until minOf(4, device.relayCount)) {
-                        communication.readRelay(device, i, localIp).onSuccess {
-                            relay[i] = it == "1" || it.equals("ON", true)
-                            known[i] = true
-                        }.onFailure { errorText = it.message ?: "Gagal membaca status" }
-                        communication.readAutomationPin(device, 20 + i, localIp).onSuccess { automation[i] = it }
-                    }
-                    communication.isHardwareConnected(device, localIp).onSuccess {
-                        connection = if (it) "ESP32 terhubung" else "Perangkat belum terdeteksi"
-                    }.onFailure { connection = "Mode lokal / koneksi terbatas" }
-                    runCatching { communication.disconnect(device.id) }
                 } else {
                     connection = "Tambahkan perangkat di aplikasi"
                 }
