@@ -1,16 +1,6 @@
 package com.noviahome.multiesp
 
 import android.os.Bundle
-import android.net.Uri
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.content.Intent
-import android.content.pm.ShortcutInfo
-import android.content.pm.ShortcutManager
-import android.graphics.drawable.Icon as AndroidIcon
-import android.os.Build
-import android.content.ComponentName
-import android.content.pm.PackageManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebResourceRequest
@@ -20,8 +10,6 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -36,7 +24,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -61,7 +48,6 @@ import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.WifiOff
@@ -85,11 +71,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -105,12 +91,20 @@ import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 
+const val BLYNK = "BLYNK"
+const val MQTT_BROKER = "MQTT_BROKER"
+const val BLYNK_MQTT = "BLYNK_MQTT"
+const val BLYNK_MQTT_CONVERTER = "BLYNK_MQTT_CONVERTER"
+
 data class DeviceInput(
     val deviceId: String,
     val name: String,
     val location: String,
+    val protocol: String,
     val relayCount: Int,
     val relayNames: String,
+    val blynkToken: String,
+    val blynkVirtualPins: String,
     val mqttHost: String,
     val mqttPort: Int,
     val mqttUsername: String,
@@ -122,23 +116,23 @@ data class DeviceInput(
 )
 
 private val PremiumDarkColors = darkColorScheme(
-    primary = Color(0xFF10A37F),
+    primary = Color(0xFF20D6C2),
     onPrimary = Color(0xFF032522),
-    primaryContainer = Color(0xFF174D42),
+    primaryContainer = Color(0xFF104B49),
     onPrimaryContainer = Color(0xFFC7FFF6),
-    secondary = Color(0xFF19C37D),
+    secondary = Color(0xFF4ADEB5),
     onSecondary = Color(0xFF042F1E),
     secondaryContainer = Color(0xFF0D4A33),
     onSecondaryContainer = Color(0xFFC8F7E3),
     tertiary = Color(0xFFFBBF24),
-    background = Color(0xFF212121),
+    background = Color(0xFF070B14),
     onBackground = Color(0xFFF1F5F9),
-    surface = Color(0xFF2F2F2F),
+    surface = Color(0xFF101A2A),
     onSurface = Color(0xFFF1F5F9),
-    surfaceVariant = Color(0xFF3A3A3A),
+    surfaceVariant = Color(0xFF1E293B),
     onSurfaceVariant = Color(0xFF94A3B8),
-    outline = Color(0xFF565656),
-    outlineVariant = Color(0xFF424242),
+    outline = Color(0xFF334155),
+    outlineVariant = Color(0xFF1E293B),
     error = Color(0xFFF87171),
     onError = Color(0xFF450A0A),
     errorContainer = Color(0xFF7F1D1D),
@@ -146,108 +140,28 @@ private val PremiumDarkColors = darkColorScheme(
 )
 
 private val PremiumLightColors = lightColorScheme(
-    primary = Color(0xFF10A37F),
+    primary = Color(0xFF087F78),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFD7F5E9),
+    primaryContainer = Color(0xFFB9F3EA),
     onPrimaryContainer = Color(0xFF063D39),
-    secondary = Color(0xFF19C37D),
+    secondary = Color(0xFF0F9F83),
     onSecondary = Color(0xFFFFFFFF),
     secondaryContainer = Color(0xFFD1FAE5),
     onSecondaryContainer = Color(0xFF065F46),
     tertiary = Color(0xFFD97706),
-    background = Color(0xFFF7F7F8),
+    background = Color(0xFFF2F8F7),
     onBackground = Color(0xFF102321),
     surface = Color(0xFFFFFFFF),
     onSurface = Color(0xFF102321),
-    surfaceVariant = Color(0xFFECEDEF),
-    onSurfaceVariant = Color(0xFF5F6368),
-    outline = Color(0xFFD3D5D8),
-    outlineVariant = Color(0xFFE5E7E9),
+    surfaceVariant = Color(0xFFDDEBE8),
+    onSurfaceVariant = Color(0xFF48635F),
+    outline = Color(0xFFB9D0CB),
+    outlineVariant = Color(0xFFDDEBE8),
     error = Color(0xFFDC2626),
     onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFFFEE2E2),
     onErrorContainer = Color(0xFF991B1B)
 )
-
-private fun brandIconVector(iconId: String): ImageVector = when (iconId) {
-    "home" -> Icons.Default.Home
-    "bolt" -> Icons.Default.Bolt
-    "security" -> Icons.Default.Security
-    else -> Icons.Default.Hub
-}
-
-/** Switches launcher aliases without restarting the running activity. */
-private fun applyLauncherIcon(context: android.content.Context, requestedIcon: String) {
-    val selected = requestedIcon.lowercase().takeIf { it in setOf("home", "hub", "bolt", "security") } ?: "home"
-    val aliases = mapOf(
-        "home" to ComponentName(context, "${context.packageName}.LauncherHome"),
-        "hub" to ComponentName(context, "${context.packageName}.LauncherHub"),
-        "bolt" to ComponentName(context, "${context.packageName}.LauncherBolt"),
-        "security" to ComponentName(context, "${context.packageName}.LauncherSecurity")
-    )
-    val packageManager = context.packageManager
-    // Enable the new launcher entry first so the app never temporarily loses its launcher icon.
-    aliases[selected]?.let {
-        packageManager.setComponentEnabledSetting(
-            it,
-            PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-            PackageManager.DONT_KILL_APP
-        )
-    }
-    aliases.filterKeys { it != selected }.values.forEach { component ->
-        packageManager.setComponentEnabledSetting(
-            component,
-            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-            PackageManager.DONT_KILL_APP
-        )
-    }
-}
-
-/** Reads a user-selected image URI into a bitmap without adding an image-loading dependency. */
-private fun readUserImage(context: android.content.Context, uri: Uri): Bitmap? = try {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-    val largest = maxOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
-    var sample = 1
-    while (largest / sample > 1024) sample *= 2
-    val options = BitmapFactory.Options().apply { inSampleSize = sample }
-    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-} catch (_: Exception) {
-    null
-}
-
-/** Creates/updates a launcher shortcut with an independent user-selected image. */
-private fun pinCustomAppShortcut(context: android.content.Context, imageUri: Uri): Boolean {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
-    val manager = context.getSystemService(ShortcutManager::class.java) ?: return false
-    if (!manager.isRequestPinShortcutSupported) return false
-    val bitmap = readUserImage(context, imageUri) ?: return false
-    val iconBitmap = Bitmap.createScaledBitmap(bitmap, 384, 384, true)
-    val launchIntent = Intent(context, MainActivity::class.java).apply {
-        action = Intent.ACTION_VIEW
-        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-    }
-    val shortcut = ShortcutInfo.Builder(context, "novia_home_custom_icon")
-        .setShortLabel("N2 HOME")
-        .setLongLabel("N2 HOME Smart Home")
-        .setIcon(AndroidIcon.createWithBitmap(iconBitmap))
-        .setIntent(launchIntent)
-        .build()
-    return manager.requestPinShortcut(shortcut, null)
-}
-
-@Composable
-private fun BrandImage(uriString: String?, modifier: Modifier = Modifier, fallback: @Composable () -> Unit) {
-    val context = LocalContext.current
-    val bitmap = remember(uriString) {
-        uriString?.let { runCatching { readUserImage(context, Uri.parse(it)) }.getOrNull() }
-    }
-    if (bitmap != null) {
-        Image(bitmap = bitmap.asImageBitmap(), contentDescription = "Gambar ikon brand", modifier = modifier)
-    } else {
-        Box(modifier = modifier, contentAlignment = Alignment.Center) { fallback() }
-    }
-}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -274,6 +188,7 @@ fun NoviaApp() {
     val eventDao = remember { DeviceDatabase.getDatabase(context).relayEventDao() }
     val recentEvents by eventDao.observeRecent().collectAsState(initial = emptyList())
     var showHistory by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
     val localPrefs = remember { context.getSharedPreferences("local_webview", android.content.Context.MODE_PRIVATE) }
     var localIp by remember { mutableStateOf(localPrefs.getString("esp_ip", "192.168.4.1") ?: "192.168.4.1") }
     var localModeOpen by remember { mutableStateOf(false) }
@@ -284,43 +199,20 @@ fun NoviaApp() {
     val appearancePrefs = remember {
         context.getSharedPreferences("novia_appearance", android.content.Context.MODE_PRIVATE)
     }
-    // Tema dibuat sederhana: hanya Light dan Dark, tanpa Theme Studio/pengaturan warna.
-    var darkMode by remember {
-        mutableStateOf(appearancePrefs.getString("theme_mode", "LIGHT") == "DARK")
+    var themeMode by remember {
+        mutableStateOf(appearancePrefs.getString("theme_mode", "SYSTEM") ?: "SYSTEM")
     }
-    // Brand identity is stored separately from appearance settings and shared by header + drawer.
-    val brandPrefs = remember {
-        context.getSharedPreferences("novia_brand", android.content.Context.MODE_PRIVATE)
+    var themeConfig by remember { mutableStateOf(loadNoviaTheme(appearancePrefs)) }
+    val updateThemeConfig: (NoviaThemeConfig) -> Unit = { updated ->
+        themeConfig = updated
+        saveNoviaTheme(appearancePrefs, updated)
     }
-    var brandName by remember {
-        mutableStateOf(brandPrefs.getString("brand_name", "N2 HOME")?.trim().orEmpty().ifBlank { "N2 HOME" })
+    val systemDark = isSystemInDarkTheme()
+    val darkMode = when (themeMode) {
+        "DARK" -> true
+        "LIGHT" -> false
+        else -> systemDark
     }
-    var brandIconId by remember {
-        mutableStateOf(brandPrefs.getString("brand_icon", "home")?.takeIf { it in setOf("home", "hub", "bolt", "security") } ?: "home")
-    }
-    var brandImageUri by remember { mutableStateOf(brandPrefs.getString("brand_image_uri", null)) }
-    var appImageUri by remember { mutableStateOf(brandPrefs.getString("app_image_uri", null)) }
-    var brandDialogOpen by remember { mutableStateOf(false) }
-    var appIconDialogOpen by remember { mutableStateOf(false) }
-    val brandImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            brandImageUri = uri.toString()
-            brandPrefs.edit().putString("brand_image_uri", uri.toString()).apply()
-            Toast.makeText(context, "Ikon brand diperbarui", Toast.LENGTH_SHORT).show()
-        }
-    }
-    val appImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            appImageUri = uri.toString()
-            brandPrefs.edit().putString("app_image_uri", uri.toString()).apply()
-            val pinned = pinCustomAppShortcut(context, uri)
-            val message = if (pinned) "Permintaan shortcut ikon custom dikirim ke launcher" else "Launcher tidak mendukung pin shortcut atau gambar tidak dapat dibaca"
-            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-        }
-    }
-    val themeConfig = remember { NoviaThemeConfig() }
     var editorOpen by remember { mutableStateOf(false) }
     var editingDevice by remember {
         mutableStateOf<EspDeviceEntity?>(null)
@@ -334,21 +226,15 @@ fun NoviaApp() {
     val communication = remember { DeviceCommunicationManager() }
     val relayStates = remember { mutableStateMapOf<String, Boolean>() }
     val relayBusy = remember { mutableStateMapOf<String, Boolean>() }
-    // Keep the user's latest command visible while MQTT/local device state catches up.
-    // A matching observed state confirms the command; a mismatch is ignored briefly.
     val pendingRelayStates = remember { mutableStateMapOf<String, Pair<Boolean, Long>>() }
     val powerEngine = remember { PowerMonitorEngine(context) }
     val localStateClient = remember { LocalEspStateClient() }
     var powerRefresh by remember { mutableIntStateOf(0) }
-    // Connection truth comes from the active protocol adapter or a successful local AP probe.
     val deviceConnectivity = remember { mutableStateMapOf<Long, Boolean>() }
     val deviceCloudUnavailable = remember { mutableStateMapOf<Long, Boolean>() }
     val deviceLastStatusCheck = remember { mutableStateMapOf<Long, Long>() }
     val deviceLastOnline = remember { mutableStateMapOf<Long, Long>() }
-    // Keep local AP telemetry from overriding fresh MQTT relay state.
-    val deviceLastCloudReadSuccess = remember { mutableStateMapOf<Long, Long>() }
-    // Relay-read freshness is tracked separately for local dashboard fallback.
-    // Shared automation state keeps the Kontrol and Monitoring tabs in sync.
+    val deviceLastBlynkSuccess = remember { mutableStateMapOf<Long, Long>() }
     val timerDeadlines = remember { mutableStateMapOf<String, Long>() }
     val timerTargets = remember { mutableStateMapOf<String, Boolean>() }
     val scheduleOnTimes = remember { mutableStateMapOf<String, String>() }
@@ -401,7 +287,6 @@ fun NoviaApp() {
                                     powerEngine.updateRelay(device.id, relayIndex, relayNameForPower, parsed)
                                     if (previous != null && previous != parsed) {
                                         val relayName = device.relayNames.split(',').getOrNull(relayIndex)?.trim().orEmpty().ifBlank { "Relay ${relayIndex + 1}" }
-                                        // A history-write failure must not cancel the monitoring coroutine.
                                         runCatching {
                                             eventDao.insert(
                                                 RelayEventEntity(
@@ -417,10 +302,10 @@ fun NoviaApp() {
                                     }
                                 }
                             }
-                            .onFailure { /* Keep polling remaining relays before evaluating this device. */ }
+                            .onFailure { }
                     }
                     if (successfulReads > 0) {
-                        deviceLastCloudReadSuccess[device.id] = SystemClock.elapsedRealtime()
+                        deviceLastBlynkSuccess[device.id] = SystemClock.elapsedRealtime()
                     }
                 }
             }
@@ -428,8 +313,6 @@ fun NoviaApp() {
         }
     }
 
-    // Poll the active protocol connection independently of relay state reads.
-    // A newly-added device remains unverified until this endpoint returns true/false.
     LaunchedEffect(devices.map { it.id }) {
         val lastCheck = mutableMapOf<Long, Long>()
         while (isActive) {
@@ -447,7 +330,6 @@ fun NoviaApp() {
                             if (connected) deviceLastOnline[device.id] = checkedAt
                         }
                         .onFailure {
-                            // Cloud/API failure is not proof that the ESP32 is offline.
                             deviceConnectivity.remove(device.id)
                             deviceCloudUnavailable[device.id] = true
                             deviceLastStatusCheck[device.id] = checkedAt
@@ -458,17 +340,16 @@ fun NoviaApp() {
         }
     }
 
-    // Local ESP32 state remains available as a fallback while MQTT is unavailable.
     LaunchedEffect(localIp, selectedDeviceId, devices) {
         val localDevice = devices.firstOrNull { it.id == selectedDeviceId }
         if (localDevice != null) {
             while (isActive) {
                 runCatching { localStateClient.readRelayStates(localIp) }
                     .onSuccess { states ->
-                        val lastCloudRead = deviceLastCloudReadSuccess[localDevice.id] ?: 0L
-                        val cloudFresh = lastCloudRead > 0L &&
-                            SystemClock.elapsedRealtime() - lastCloudRead <= 15_000L
-                        if (!cloudFresh) {
+                        val lastBlynkSuccess = deviceLastBlynkSuccess[localDevice.id] ?: 0L
+                        val blynkFresh = lastBlynkSuccess > 0L &&
+                            SystemClock.elapsedRealtime() - lastBlynkSuccess <= 15_000L
+                        if (!blynkFresh) {
                             states.take(localDevice.relayCount).forEachIndexed { relayIndex, state ->
                                 if (state != null) {
                                     val stateKey = "${localDevice.id}:$relayIndex"
@@ -486,15 +367,13 @@ fun NoviaApp() {
                             powerRefresh++
                         }
                     }
-                    .onFailure { /* AP unavailable; retain the last known relay state. */ }
                 delay(2000)
             }
         }
     }
 
-    val colors = if (darkMode) PremiumDarkColors else PremiumLightColors
+    val colors = noviaColorScheme(themeConfig, darkMode)
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
-
 
     val totalRelays = remember(devices) { devices.sumOf { it.relayCount } }
     val activeRelays = remember(devices, relayStates.toMap()) {
@@ -523,7 +402,7 @@ fun NoviaApp() {
 
     MaterialTheme(
         colorScheme = colors,
-        typography = Typography(),
+        typography = noviaTypography(Typography(), themeConfig),
         shapes = Shapes(
             extraSmall = RoundedCornerShape((themeConfig.cardRadius / 3).coerceAtLeast(4).dp),
             small = RoundedCornerShape((themeConfig.cardRadius / 2).coerceAtLeast(6).dp),
@@ -535,55 +414,133 @@ fun NoviaApp() {
         CompositionLocalProvider(LocalNoviaThemeConfig provides themeConfig) {
         ModalNavigationDrawer(
             drawerState = drawerState,
-            // WebView needs horizontal/edge gestures for its own page interactions.
-            // Disable swipe-to-open drawer while local dashboard is active;
-            // the menu button remains available for intentional access.
             gesturesEnabled = !localModeOpen,
             drawerContent = {
                 ModalDrawerSheet(
-                    modifier = Modifier.width(292.dp),
-                    drawerContainerColor = MaterialTheme.colorScheme.surface
+                    modifier = Modifier.width(300.dp),
+                    drawerContainerColor = MaterialTheme.colorScheme.surface,
+                    drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)
                 ) {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(vertical = 12.dp)
                     ) {
                         item {
-                            val brandStart = Color(0xFF10A37F)
-                            val brandEnd = Color(0xFF176B5B)
-                            val brandForeground = if ((brandStart.luminance() + brandEnd.luminance()) / 2f > 0.48f) Color(0xFF111827) else Color.White
-                            Column(
+                            val brandStart = parseThemeColor(themeConfig.brandStartHex, Color(0xFF0C7770))
+                            val brandEnd = parseThemeColor(themeConfig.brandEndHex, Color(0xFF123C46))
+                            val brandForeground =
+                                if ((brandStart.luminance() + brandEnd.luminance()) / 2f > 0.48f) {
+                                    Color(0xFF111827)
+                                } else {
+                                    Color.White
+                                }
+
+                            // Header Sidebar gaya Profil
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 14.dp, vertical = 10.dp)
-                                    .clip(RoundedCornerShape(22.dp))
+                                    .clip(RoundedCornerShape(24.dp))
                                     .background(Brush.linearGradient(listOf(brandStart, brandEnd)))
-                                    .padding(18.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    .padding(16.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier.size(42.dp).clip(RoundedCornerShape(14.dp))
-                                        .background(Color.White.copy(alpha = 0.16f)),
-                                    contentAlignment = Alignment.Center
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                                 ) {
-                                    BrandImage(brandImageUri, Modifier.fillMaxSize().padding(8.dp)) {
-                                        Icon(brandIconVector(brandIconId), contentDescription = "Ikon brand", tint = brandForeground, modifier = Modifier.size(24.dp))
+                                    // Ikon Dashboard proporsional seperti avatar profil
+                                    Surface(
+                                        modifier = Modifier.size(52.dp),
+                                        shape = CircleShape,
+                                        color = brandForeground.copy(alpha = 0.16f),
+                                        border = BorderStroke(1.5.dp, brandForeground.copy(alpha = 0.35f))
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Default.Hub,
+                                                contentDescription = "N2 Dashboard",
+                                                tint = brandForeground,
+                                                modifier = Modifier.size(28.dp)
+                                            )
+                                        }
+                                    }
+
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Text(
+                                            "N2 Dashboard",
+                                            color = brandForeground,
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontWeight = FontWeight.ExtraBold,
+                                                letterSpacing = 0.4.sp
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            "Smart Home Controller",
+                                            color = brandForeground.copy(alpha = 0.8f),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                letterSpacing = 0.5.sp
+                                            ),
+                                            maxLines = 1
+                                        )
+                                        Spacer(Modifier.height(2.dp))
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = brandForeground.copy(alpha = 0.15f)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(6.dp)
+                                                        .clip(CircleShape)
+                                                        .background(
+                                                            if (onlineDevices > 0) Color(0xFF4ADE80)
+                                                            else brandForeground.copy(alpha = 0.5f)
+                                                        )
+                                                )
+                                                Text(
+                                                    "$onlineDevices/${devices.size} Online",
+                                                    color = brandForeground,
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                )
+                                            }
+                                        }
                                     }
                                 }
-                                Text(
-                                    brandName,
-                                    color = brandForeground,
-                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = 0.6.sp),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text("SMART HOME CONTROLLER", color = brandForeground.copy(alpha = 0.82f), style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp))
                             }
-                            Text("MENU UTAMA", modifier = Modifier.padding(start = 28.dp, top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
+
+                            Text(
+                                "MENU UTAMA",
+                                modifier = Modifier.padding(start = 26.dp, top = 14.dp, bottom = 6.dp),
+                                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.Bold
+                            )
+
+                            val drawerItemColors = NavigationDrawerItemDefaults.colors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                selectedTextColor = MaterialTheme.colorScheme.primary
+                            )
+
                             NavigationDrawerItem(
                                 icon = { Icon(Icons.Default.Add, contentDescription = null) },
                                 label = { Text("Tambah Perangkat ESP") },
                                 selected = false,
+                                colors = drawerItemColors,
+                                shape = RoundedCornerShape(14.dp),
                                 onClick = {
                                     scope.launch { drawerState.close() }
                                     if (!saving) { editingDevice = null; editorOpen = true }
@@ -594,33 +551,26 @@ fun NoviaApp() {
                                 icon = { Icon(Icons.Default.History, contentDescription = null) },
                                 label = { Text("Riwayat Aktivitas") },
                                 selected = false,
+                                colors = drawerItemColors,
+                                shape = RoundedCornerShape(14.dp),
                                 onClick = { scope.launch { drawerState.close() }; showHistory = true },
                                 modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                             )
                             NavigationDrawerItem(
-                                icon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                                label = { Text("Identitas Dashboard") },
-                                selected = brandDialogOpen,
-                                onClick = {
-                                    scope.launch { drawerState.close() }
-                                    brandDialogOpen = true
-                                },
-                                modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                            )
-                            NavigationDrawerItem(
-                                icon = { Icon(Icons.Default.Home, contentDescription = null) },
-                                label = { Text("Ikon Aplikasi Android") },
-                                selected = appIconDialogOpen,
-                                onClick = {
-                                    scope.launch { drawerState.close() }
-                                    appIconDialogOpen = true
-                                },
+                                icon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                                label = { Text("Pengaturan Aplikasi") },
+                                selected = false,
+                                colors = drawerItemColors,
+                                shape = RoundedCornerShape(14.dp),
+                                onClick = { scope.launch { drawerState.close() }; showSettings = true },
                                 modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                             )
                             NavigationDrawerItem(
                                 icon = { Icon(Icons.Default.WifiOff, contentDescription = null) },
                                 label = { Text("Mode Offline / Lokal") },
                                 selected = localModeOpen,
+                                colors = drawerItemColors,
+                                shape = RoundedCornerShape(14.dp),
                                 onClick = { scope.launch { drawerState.close() }; localIpDialog = true },
                                 modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                             )
@@ -629,44 +579,89 @@ fun NoviaApp() {
                                     icon = { Icon(Icons.Default.Hub, contentDescription = null) },
                                     label = { Text("Kembali ke Dashboard APK") },
                                     selected = false,
+                                    colors = drawerItemColors,
+                                    shape = RoundedCornerShape(14.dp),
                                     onClick = { scope.launch { drawerState.close() }; localModeOpen = false },
                                     modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                                 )
                             }
-                            HorizontalDivider(modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp), color = MaterialTheme.colorScheme.outlineVariant)
+
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                            )
+
                             if (devices.isNotEmpty()) {
                                 Text(
                                     "PERANGKAT TERDAFTAR",
-                                    modifier = Modifier.padding(start = 28.dp, top = 4.dp, bottom = 8.dp),
-                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.padding(start = 26.dp, top = 2.dp, bottom = 8.dp),
+                                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
                         }
+
                         items(devices, key = { "drawer-${it.id}" }) { device ->
                             val isSelected = selectedDeviceId == device.id
                             NavigationDrawerItem(
                                 icon = {
-                                    Icon(
-                                        Icons.Default.Memory,
-                                        contentDescription = null,
-                                        tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Memory,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                            tint = if (isSelected) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 },
                                 label = {
-                                    Column {
-                                        Text(device.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(
-                                            device.location.ifBlank { device.deviceId },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                device.name,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                                            )
+                                            Text(
+                                                device.location.ifBlank { device.protocol },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    when (deviceConnectivity[device.id]) {
+                                                        true -> MaterialTheme.colorScheme.secondary
+                                                        false -> MaterialTheme.colorScheme.error
+                                                        null -> MaterialTheme.colorScheme.outlineVariant
+                                                    }
+                                                )
                                         )
                                     }
                                 },
                                 selected = isSelected,
+                                shape = RoundedCornerShape(14.dp),
                                 onClick = {
                                     selectedDeviceId = device.id
                                     scope.launch {
@@ -685,84 +680,95 @@ fun NoviaApp() {
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
                 if (!localModeOpen) Surface(
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-                    shadowElevation = 2.dp
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
                 ) {
-                    TopAppBar(
-                        navigationIcon = {
-                            IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                                Icon(Icons.Default.Menu, contentDescription = "Buka menu")
-                            }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = Color.Transparent
-                        ),
-                        title = {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(
-                                            Brush.linearGradient(
-                                                listOf(
-                                                    MaterialTheme.colorScheme.primary,
-                                                    MaterialTheme.colorScheme.secondary
-                                                )
-                                            )
-                                        ),
-                                    contentAlignment = Alignment.Center
+                    Column {
+                        TopAppBar(
+                            navigationIcon = {
+                                IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                                    Icon(Icons.Default.Menu, contentDescription = "Buka menu")
+                                }
+                            },
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = Color.Transparent
+                            ),
+                            title = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    BrandImage(brandImageUri, Modifier.fillMaxSize().padding(7.dp)) {
-                                        Icon(brandIconVector(brandIconId), contentDescription = "Ikon brand", tint = Color.White, modifier = Modifier.size(22.dp))
+                                    Surface(
+                                        modifier = Modifier.size(38.dp),
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.primary
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.background(
+                                                Brush.linearGradient(
+                                                    listOf(
+                                                        MaterialTheme.colorScheme.primary,
+                                                        MaterialTheme.colorScheme.secondary
+                                                    )
+                                                )
+                                            ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Hub,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                    Column {
+                                        Text(
+                                            "N2",
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontWeight = FontWeight.ExtraBold,
+                                                letterSpacing = 0.6.sp
+                                            )
+                                        )
+                                        Text(
+                                            "Smart Home Controller",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
                                 }
-                                Column {
-                                    Text(
-                                        brandName,
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            letterSpacing = 0.4.sp
-                                        ),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        "SMART HOME CONTROLLER",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            letterSpacing = 1.sp
-                                        ),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            actions = {
+                                FilledTonalIconButton(
+                                    onClick = { showHistory = true },
+                                    shape = CircleShape,
+                                    modifier = Modifier.size(38.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.History,
+                                        contentDescription = "Riwayat aktivitas",
+                                        modifier = Modifier.size(19.dp)
                                     )
                                 }
+                                Spacer(Modifier.width(6.dp))
+                                FilledTonalIconButton(
+                                    onClick = { showSettings = true },
+                                    shape = CircleShape,
+                                    modifier = Modifier.size(38.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Settings,
+                                        contentDescription = "Pengaturan aplikasi",
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                                Spacer(Modifier.width(10.dp))
                             }
-                        },
-                        actions = {
-                            FilledTonalIconButton(
-                                onClick = { showHistory = true },
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Icon(Icons.Default.History, contentDescription = "Riwayat aktivitas")
-                            }
-                            Spacer(Modifier.width(4.dp))
-                            FilledTonalIconButton(
-                                onClick = {
-                                    darkMode = !darkMode
-                                    appearancePrefs.edit().putString("theme_mode", if (darkMode) "DARK" else "LIGHT").apply()
-                                },
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Icon(
-                                    if (darkMode) Icons.Default.LightMode else Icons.Default.DarkMode,
-                                    contentDescription = if (darkMode) "Beralih ke mode terang" else "Beralih ke mode gelap"
-                                )
-                            }
-                            Spacer(Modifier.width(8.dp))
-                        }
-                    )
+                        )
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                        )
+                    }
                 }
             },
             bottomBar = {
@@ -848,7 +854,6 @@ fun NoviaApp() {
                     contentPadding = PaddingValues(top = themeConfig.spacing.dp, bottom = (themeConfig.spacing * 2).dp),
                     verticalArrangement = Arrangement.spacedBy(themeConfig.spacing.dp)
                 ) {
-
                     if (selectedDevice == null) {
                         item(key = "empty-device-state") {
                             EmptyDeviceState(
@@ -974,7 +979,6 @@ fun NoviaApp() {
                             )
                         }
                     }
-
                 }
             }
         }
@@ -1014,9 +1018,9 @@ fun NoviaApp() {
                                     dao.deleteById(toDelete.id)
                                     deviceConnectivity.remove(toDelete.id)
                                     deviceCloudUnavailable.remove(toDelete.id)
-                                    deviceLastCloudReadSuccess.remove(toDelete.id)
                                     deviceLastStatusCheck.remove(toDelete.id)
                                     deviceLastOnline.remove(toDelete.id)
+                                    deviceLastBlynkSuccess.remove(toDelete.id)
                                     relayStates.keys.filter { it.startsWith("${toDelete.id}:") }.forEach(relayStates::remove)
                                     Toast.makeText(context, "Perangkat dihapus", Toast.LENGTH_SHORT).show()
                                 } catch (e: Exception) {
@@ -1033,126 +1037,6 @@ fun NoviaApp() {
                         Text("Batal")
                     }
                 }
-            )
-        }
-
-        if (brandDialogOpen) {
-            var editedBrand by remember(brandDialogOpen, brandName) { mutableStateOf(brandName) }
-            var editedIcon by remember(brandDialogOpen, brandIconId) { mutableStateOf(brandIconId) }
-            val iconOptions = listOf(
-                "home" to ("Home" to Icons.Default.Home),
-                "hub" to ("Hub" to Icons.Default.Hub),
-                "bolt" to ("Energi" to Icons.Default.Bolt),
-                "security" to ("Shield" to Icons.Default.Security)
-            )
-            AlertDialog(
-                onDismissRequest = { brandDialogOpen = false },
-                icon = { Icon(brandIconVector(brandIconId), contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                title = { Text("Identitas Dashboard", fontWeight = FontWeight.Bold) },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(
-                            "Nama brand dan gambar ikon ini hanya berlaku untuk Dashboard dan Sidebar. Ikon aplikasi diatur terpisah.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        OutlinedTextField(
-                            value = editedBrand,
-                            onValueChange = { value -> editedBrand = value.take(24) },
-                            singleLine = true,
-                            label = { Text("Nama brand") },
-                            placeholder = { Text("N2 HOME") },
-                            supportingText = { Text("${editedBrand.length}/24 karakter") },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Text("Ikon Brand", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            iconOptions.forEach { (id, option) ->
-                                val selected = editedIcon == id
-                                Column(
-                                    Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
-                                        .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
-                                        .clickable { editedIcon = id }
-                                        .padding(vertical = 7.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Icon(option.second, contentDescription = option.first, tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-                                    Text(option.first, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                                }
-                            }
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Box(Modifier.size(54.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
-                                BrandImage(brandImageUri, Modifier.fillMaxSize().padding(5.dp)) {
-                                    Icon(brandIconVector(editedIcon), contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(28.dp))
-                                }
-                            }
-                            Column(Modifier.weight(1f)) {
-                                Text(if (brandImageUri == null) "Ikon bawaan" else "Gambar galeri tersimpan", style = MaterialTheme.typography.bodyMedium)
-                                Text("Tampil di Dashboard dan Sidebar", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                        OutlinedButton(onClick = { brandImagePicker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Pilih gambar dari Galeri")
-                        }
-                        if (brandImageUri != null) {
-                            TextButton(onClick = {
-                                brandImageUri = null
-                                brandPrefs.edit().remove("brand_image_uri").apply()
-                            }) { Text("Gunakan ikon bawaan") }
-                        }
-                        Text("Jika tidak memilih gambar, ikon preset tetap tersedia.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        val normalized = editedBrand.trim().replace(Regex("\\s+"), " ")
-                        if (normalized.isNotBlank()) {
-                            brandName = normalized
-                            brandIconId = editedIcon
-                            brandPrefs.edit()
-                                .putString("brand_name", normalized)
-                                .putString("brand_icon", editedIcon)
-                                .apply()
-                            brandDialogOpen = false
-                            Toast.makeText(context, "Identitas brand disimpan", Toast.LENGTH_SHORT).show()
-                        } else {
-                            Toast.makeText(context, "Nama brand tidak boleh kosong", Toast.LENGTH_SHORT).show()
-                        }
-                    }) { Text("Simpan") }
-                },
-                dismissButton = { TextButton(onClick = { brandDialogOpen = false }) { Text("Batal") } },
-                shape = RoundedCornerShape(26.dp)
-            )
-        }
-
-        if (appIconDialogOpen) {
-            AlertDialog(
-                onDismissRequest = { appIconDialogOpen = false },
-                icon = { Icon(Icons.Default.Home, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                title = { Text("Ikon Aplikasi Android", fontWeight = FontWeight.Bold) },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Pilih gambar sendiri untuk shortcut N2 HOME di layar utama Android. Pengaturan ini terpisah dari ikon Brand.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Box(Modifier.size(58.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-                                BrandImage(appImageUri, Modifier.fillMaxSize().padding(4.dp)) {
-                                    Icon(Icons.Default.Home, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(30.dp))
-                                }
-                            }
-                            Column(Modifier.weight(1f)) {
-                                Text(if (appImageUri == null) "Belum ada gambar custom" else "Gambar aplikasi tersimpan", style = MaterialTheme.typography.bodyMedium)
-                                Text("Launcher dapat meminta konfirmasi pin shortcut.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                        OutlinedButton(onClick = { appImagePicker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Pilih gambar aplikasi dari Galeri")
-                        }
-                        Text("Catatan: ini membuat shortcut custom. Ikon aplikasi utama yang dikelola launcher tidak selalu bisa diganti langsung oleh Android.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                },
-                confirmButton = { TextButton(onClick = { appIconDialogOpen = false }) { Text("Selesai") } },
-                shape = RoundedCornerShape(26.dp)
             )
         }
 
@@ -1204,6 +1088,71 @@ fun NoviaApp() {
             )
         }
 
+        if (showSettings) {
+            AlertDialog(
+                onDismissRequest = { showSettings = false },
+                icon = { Icon(Icons.Default.Settings, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                title = { Text("Pengaturan N2", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(
+                        Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Text("Atur tema, warna, teks, dan bentuk komponen N2.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)) {
+                            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Icon(Icons.Default.DarkMode, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Column {
+                                        Text("Mode tampilan", fontWeight = FontWeight.SemiBold)
+                                        Text("Pilih otomatis, terang, atau gelap.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                                listOf("SYSTEM" to "Ikuti sistem Android", "LIGHT" to "Mode terang", "DARK" to "Mode gelap").forEach { (value, label) ->
+                                    Row(Modifier.fillMaxWidth().clickable {
+                                        themeMode = value
+                                        appearancePrefs.edit().putString("theme_mode", value).apply()
+                                    }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        RadioButton(selected = themeMode == value, onClick = {
+                                            themeMode = value
+                                            appearancePrefs.edit().putString("theme_mode", value).apply()
+                                        })
+                                        Text(label, style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                }
+                            }
+                        }
+                        Text("THEME STUDIO", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                        ThemeStudioControls(config = themeConfig, onChange = updateThemeConfig)
+                        TextButton(onClick = {
+                            val defaults = NoviaThemeConfig()
+                            updateThemeConfig(defaults)
+                        }, modifier = Modifier.align(Alignment.End)) { Text("Reset tema") }
+                        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)) {
+                            Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Icon(Icons.Default.Memory, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Column {
+                                    Text("Monitoring perangkat", fontWeight = FontWeight.SemiBold)
+                                    Text("Interval monitoring diatur pada konfigurasi masing-masing ESP.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                        Text("N2 • Multi ESP Controller", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                },
+                confirmButton = { TextButton(onClick = { showSettings = false }) { Text("Selesai") } },
+                dismissButton = {
+                    if (selectedDevice != null) {
+                        TextButton(onClick = {
+                            showSettings = false
+                            editingDevice = selectedDevice
+                            editorOpen = true
+                        }) { Text("Konfigurasi ESP") }
+                    }
+                },
+                shape = RoundedCornerShape(26.dp)
+            )
+        }
 
         if (editorOpen) {
             DeviceConfigDialog(
@@ -1225,8 +1174,11 @@ fun NoviaApp() {
                                 deviceId = input.deviceId,
                                 name = input.name,
                                 location = input.location,
+                                protocol = input.protocol,
                                 relayCount = input.relayCount,
                                 relayNames = input.relayNames,
+                                blynkTokenEncrypted = SecureStorage.encrypt(input.blynkToken),
+                                blynkVirtualPins = input.blynkVirtualPins,
                                 mqttHost = input.mqttHost,
                                 mqttPort = input.mqttPort,
                                 mqttUsername = input.mqttUsername,
@@ -1286,8 +1238,6 @@ private fun LocalWebViewScreen(
     var canGoBack by remember { mutableStateOf(false) }
     var retryToken by remember { mutableIntStateOf(0) }
 
-    // Back navigates inside the ESP32 dashboard first. The parent handler
-    // closes local mode only when the WebView has no page history left.
     BackHandler(enabled = canGoBack) {
         webView?.let { view ->
             if (view.canGoBack()) view.goBack() else canGoBack = false
@@ -1324,7 +1274,6 @@ private fun LocalWebViewScreen(
                         webViewClient = object : WebViewClient() {
                             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                                 val uri = request.url
-                                // Keep navigation inside the configured ESP32 host.
                                 return !(uri.scheme == "http" && uri.host == host && (uri.port == -1 || uri.port == port.toIntOrNull()))
                             }
 
@@ -1680,7 +1629,7 @@ private fun DeviceMonitoringPanel(
     scheduleEnabled: Map<String, Boolean>,
     clockNow: Long
 ) {
-    val protocolName = "MQTT · EMQX"
+    val protocolName = if (device.protocol == MQTT_BROKER) "MQTT · EMQX" else "Blynk Cloud HTTPS API · Legacy"
     val statusColor = when {
         online == true -> MaterialTheme.colorScheme.secondary
         online == false -> MaterialTheme.colorScheme.error
@@ -1735,7 +1684,7 @@ private fun DeviceMonitoringPanel(
             Text("Terakhir terdeteksi online: $lastOnline", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             AutomationStatusSummary(device, timerDeadlines, timerTargets, scheduleOnTimes, scheduleOffTimes, scheduleEnabled, clockNow)
             Text(
-                "Status cloud diverifikasi melalui koneksi MQTT dan status broker; AP lokal menjadi fallback ketika broker tidak tersedia.",
+                if (device.protocol == MQTT_BROKER) "Status cloud diverifikasi melalui koneksi MQTT dan status broker; AP lokal menjadi fallback ketika broker tidak tersedia." else "Status perangkat diverifikasi melalui Blynk HTTPS API. Mode ini dipertahankan untuk perangkat lama.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1771,6 +1720,12 @@ private fun AutomationPanel(
     val scope = rememberCoroutineScope()
     val names = device.relayNames.split(',')
     val count = minOf(device.relayCount, 4)
+    if (DeviceConfigValidation.hasN2AutomationPinConflict(device.blynkVirtualPins, device.relayCount)) {
+        InfoNoteCard(
+            "Timer/Jadwal N2 tidak diaktifkan untuk perangkat ini karena salah satu Virtual Pin relay memakai rentang V4–V23. Kontrol relay dan monitoring tetap tersedia. Gunakan mapping relay di luar rentang tersebut agar otomatisasi N2 dapat digunakan."
+        )
+        return
+    }
     var selected by remember(device.id, section) { mutableIntStateOf(0) }
     var expanded by remember { mutableStateOf(false) }
     var busy by remember(device.id, section) { mutableStateOf(false) }
@@ -1786,7 +1741,7 @@ private fun AutomationPanel(
     LaunchedEffect(device.id, section) {
         while (isActive) {
                 for (i in 0 until count) {
-                    communication.readAutomationState(device, i, localAddress).onSuccess { raw ->
+                    communication.readAutomationPin(device, 20 + i, localAddress).onSuccess { raw ->
                         val fields = raw.trim().trim('[', ']', '"').split(',').map { it.trim().trim('"') }
                         if (fields.isNotEmpty()) {
                             enabled[i] = fields[0] == "1"
@@ -1845,14 +1800,14 @@ private fun AutomationPanel(
                             val minutes = durations[index].toLongOrNull() ?: 0L
                             if (minutes !in 1..10080) Toast.makeText(context, "Durasi harus 1–10080 menit", Toast.LENGTH_SHORT).show()
                             else scope.launch { busy = true
-                                communication.startTimer(device, index, targets[index], minutes, localAddress)
+                                communication.writeAutomationPin(device, 4 + index, "${if (targets[index]) "ON" else "OFF"},$minutes", localAddress)
                                     .onSuccess { timerDeadlines[key] = System.currentTimeMillis() + minutes * 60_000L; timerTargets[key] = targets[index]; Toast.makeText(context, "Timer CH${index + 1} dimulai", Toast.LENGTH_SHORT).show() }
                                     .onFailure { Toast.makeText(context, "Gagal: ${it.message}", Toast.LENGTH_LONG).show() }
                                 busy = false
                             }
                         }) { Text("Mulai timer") }
                         OutlinedButton(enabled = !busy, onClick = { scope.launch { busy = true
-                            communication.cancelTimer(device, index, localAddress)
+                            communication.writeAutomationPin(device, 4 + index, "CANCEL", localAddress)
                                 .onSuccess { timerDeadlines.remove(key); timerTargets.remove(key); Toast.makeText(context, "Timer dibatalkan", Toast.LENGTH_SHORT).show() }
                                 .onFailure { Toast.makeText(context, "Gagal: ${it.message}", Toast.LENGTH_LONG).show() }
                             busy = false
@@ -1876,10 +1831,23 @@ private fun AutomationPanel(
                         val on = minute(onTimes[index]); val off = minute(offTimes[index])
                         if (on == null || off == null || on == off) Toast.makeText(context, "Jam harus valid (HH:mm) dan berbeda", Toast.LENGTH_LONG).show()
                         else scope.launch { busy = true
-                            val result = communication.writeSchedule(device, index, enabled[index], on, off, localAddress)
+                            var disabledOnDevice = false
+                            val result = runCatching {
+                                communication.writeAutomationPin(device, 16 + index, "0", localAddress).getOrThrow()
+                                disabledOnDevice = true
+                                communication.writeAutomationPin(device, 8 + index, on.toString(), localAddress).getOrThrow()
+                                communication.writeAutomationPin(device, 12 + index, off.toString(), localAddress).getOrThrow()
+                                if (enabled[index]) {
+                                    communication.writeAutomationPin(device, 16 + index, "1", localAddress).getOrThrow()
+                                }
+                            }
                             if (result.isSuccess) {
                                 Toast.makeText(context, "Jadwal CH${index + 1} tersimpan", Toast.LENGTH_SHORT).show()
                             } else {
+                                if (disabledOnDevice) {
+                                    enabled[index] = false
+                                    scheduleEnabled[key] = false
+                                }
                                 Toast.makeText(context, "Gagal menyimpan: ${result.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
                             }
                             busy = false
@@ -2011,29 +1979,29 @@ private fun DashboardSummaryHeader(
         modifier = modifier,
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shadowElevation = 1.dp
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)),
+        shadowElevation = 0.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
-                    Brush.horizontalGradient(
+                    Brush.linearGradient(
                         listOf(
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.08f),
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.11f),
+                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.05f),
                             Color.Transparent
                         )
                     )
                 )
-                 .padding(horizontal = 12.dp, vertical = 9.dp)
+                .padding(16.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         "Ringkasan Sistem",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
@@ -2044,13 +2012,32 @@ private fun DashboardSummaryHeader(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                Surface(
+                    shape = CircleShape,
+                    color = if (onlineDevices > 0) {
+                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant
+                    }
+                ) {
+                    Text(
+                        if (onlineDevices > 0) "Aktif" else "Siaga",
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = if (onlineDevices > 0) {
+                            MaterialTheme.colorScheme.secondary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 StatChipCard(
                     modifier = Modifier.weight(1f),
@@ -2156,7 +2143,7 @@ private fun EmptyDeviceState(onAddClick: () -> Unit) {
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                "Tambahkan node ESP32 pertama Anda untuk mulai mengontrol relay melalui MQTT EMQX.",
+                "Tambahkan node ESP32 pertama Anda untuk mulai mengontrol relay melalui MQTT EMQX atau mode Blynk legacy.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -2189,7 +2176,7 @@ private fun PremiumRelayDashboard(
     val activeCount = (0 until device.relayCount).count { relayStates["${device.id}:$it"] == true }
     val knownCount = (0 until device.relayCount).count { relayStates.containsKey("${device.id}:$it") }
     val statusLabel = when {
-        online == true -> "Terhubung ke MQTT"
+        online == true -> if (device.protocol == MQTT_BROKER) "Terhubung ke MQTT" else "Terhubung ke Blynk"
         online == false -> "ESP32 Offline"
         cloudUnavailable -> "Cloud tidak tersedia"
         else -> "Belum diverifikasi"
@@ -2218,7 +2205,7 @@ private fun PremiumRelayDashboard(
                             )
                         )
                     )
-                     .padding(themeConfig.spacing.dp),
+                    .padding(themeConfig.spacing.dp),
                 verticalArrangement = Arrangement.spacedBy(themeConfig.spacing.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2355,24 +2342,22 @@ private fun PremiumRelayDashboard(
                                 )
                             }
                             Row(
-    modifier = Modifier.fillMaxWidth(),
-    verticalAlignment = Alignment.CenterVertically
-) {
-    Text(
-        if (known && isOn) "ON" else "OFF",
-        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-        color = accent
-    )
-
-    Spacer(Modifier.weight(1f))
-
-    Switch(
-        modifier = Modifier.padding(start = 16.dp),
-        checked = known && isOn,
-        onCheckedChange = { onRelayToggle(index, it) },
-        enabled = !busy
-    )
-}
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    if (known && isOn) "ON" else "OFF",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = accent
+                                )
+                                Spacer(Modifier.weight(1f))
+                                Switch(
+                                    modifier = Modifier.padding(start = 16.dp),
+                                    checked = known && isOn,
+                                    onCheckedChange = { onRelayToggle(index, it) },
+                                    enabled = !busy
+                                )
+                            }
                         }
                     }
                 }
@@ -2442,7 +2427,6 @@ fun DeviceCard(
         Column(
             modifier = Modifier.padding(16.dp)
         ) {
-            // Card Header
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2502,7 +2486,6 @@ fun DeviceCard(
                 Spacer(Modifier.width(8.dp))
 
                 Column(horizontalAlignment = Alignment.End) {
-                    // Online Status Badge
                     Surface(
                         shape = CircleShape,
                         color = statusColor.copy(alpha = 0.15f),
@@ -2537,13 +2520,12 @@ fun DeviceCard(
 
                     Spacer(Modifier.height(6.dp))
 
-                    // Protocol Badge
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant
                     ) {
                         Text(
-                            "MQTT EMQX",
+                            if (device.protocol == MQTT_BROKER) "MQTT EMQX" else "BLYNK HTTPS",
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -2552,7 +2534,6 @@ fun DeviceCard(
                 }
             }
 
-            // Metadata Pill Strip
             Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -2601,7 +2582,6 @@ fun DeviceCard(
 
             Spacer(Modifier.height(12.dp))
 
-            // Footer Actions
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -2929,6 +2909,10 @@ fun DeviceConfigDialog(
         mutableStateOf(old?.location ?: "")
     }
 
+    var protocol by remember(old?.id) {
+        mutableStateOf(if (old == null || old.protocol == MQTT_BROKER) MQTT_BROKER else BLYNK)
+    }
+
     var relayCount by remember(old?.id) {
         mutableStateOf((old?.relayCount ?: 4).toString())
     }
@@ -2940,36 +2924,56 @@ fun DeviceConfigDialog(
         )
     }
 
-    // MQTT is the only supported cloud transport.
+    var token by remember(old?.id) {
+        mutableStateOf(
+            old?.let {
+                runCatching {
+                    SecureStorage.decrypt(it.blynkTokenEncrypted)
+                }.getOrDefault("")
+            } ?: ""
+        )
+    }
+
+    var pins by remember(old?.id) {
+        mutableStateOf(
+            old?.blynkVirtualPins?.takeIf { value ->
+                value.split(',').all { it.trim().matches(Regex("(?i)^v\\d+$")) }
+            } ?: "V0,V1,V2,V3"
+        )
+    }
+
+    val oldHasMqttConfig = old?.protocol == MQTT_BROKER
     var host by remember(old?.id) {
-        mutableStateOf(old?.mqttHost?.takeIf { it.isNotBlank() }
+        mutableStateOf(old?.mqttHost?.takeIf { oldHasMqttConfig && it.isNotBlank() && !it.contains("blynk.cloud") }
             ?: "zfff819f.aka.ap-southeast-1.emqxsl.com")
     }
 
     var port by remember(old?.id) {
-        mutableStateOf((old?.mqttPort?.takeIf { it in 1..65535 } ?: 8883).toString())
+        mutableStateOf((old?.mqttPort?.takeIf { oldHasMqttConfig && it in 1..65535 } ?: 8883).toString())
     }
 
     var username by remember(old?.id) {
-        mutableStateOf(old?.mqttUsername ?: "")
+        mutableStateOf(old?.mqttUsername?.takeIf { oldHasMqttConfig } ?: "")
     }
 
     var password by remember(old?.id) {
         mutableStateOf(
-            old?.let { runCatching { SecureStorage.decrypt(it.mqttPasswordEncrypted) }.getOrDefault("") } ?: ""
+            if (oldHasMqttConfig) old?.let {
+                runCatching { SecureStorage.decrypt(it.mqttPasswordEncrypted) }.getOrDefault("")
+            } ?: "" else ""
         )
     }
 
     var clientId by remember(old?.id) {
-        mutableStateOf(old?.mqttClientId ?: "")
+        mutableStateOf(old?.mqttClientId?.takeIf { oldHasMqttConfig } ?: "")
     }
 
     var tls by remember(old?.id) {
-        mutableStateOf(old?.mqttTls ?: true)
+        mutableStateOf(if (oldHasMqttConfig) old?.mqttTls ?: true else true)
     }
 
     var topics by remember(old?.id) {
-        mutableStateOf(old?.mqttTopics ?: "")
+        mutableStateOf(old?.mqttTopics?.takeIf { oldHasMqttConfig } ?: "")
     }
     var monitoringInterval by remember(old?.id) {
         mutableStateOf((old?.monitoringIntervalSec ?: 5).toString())
@@ -2980,8 +2984,9 @@ fun DeviceConfigDialog(
     val validMonitoringInterval = monitoringInterval.toIntOrNull()
 
     val mqttValid = deviceId.matches(Regex("^[a-z0-9-]{1,24}$")) && host.isNotBlank() && validPort != null && validPort in 1..65535 && username.isNotBlank() && password.isNotBlank()
+    val blynkValid = token.isNotBlank() && DeviceConfigValidation.relayPinError(pins, count) == null
     val isValid = name.isNotBlank() && count in 1..32 && validMonitoringInterval != null && validMonitoringInterval in 5..3600 &&
-        deviceId.matches(Regex("^[a-z0-9-]{1,24}$")) && mqttValid
+        deviceId.isNotBlank() && (if (protocol == MQTT_BROKER) mqttValid else blynkValid)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -3061,7 +3066,10 @@ fun DeviceConfigDialog(
                     )
                 }
 
-                ConfigSection("KONEKSI MQTT · EMQX BROKER")
+                ConfigSection("PROTOKOL KONEKSI")
+                ProtocolChoice(protocol = protocol, onChange = { protocol = it })
+                if (protocol == MQTT_BROKER) {
+                    ConfigSection("EMQX MQTT BROKER")
                     ConfigField(value = host, onChange = { host = it.trim() }, label = "Broker host")
                     ConfigField(value = port, onChange = { if (it.length <= 5 && it.all(Char::isDigit)) port = it }, label = "Port MQTT (TLS 8883)", number = true)
                     ConfigField(value = username, onChange = { username = it }, label = "Username MQTT")
@@ -3071,7 +3079,13 @@ fun DeviceConfigDialog(
                         Checkbox(checked = tls, onCheckedChange = { tls = it })
                         Text("Gunakan TLS (disarankan untuk EMQX Cloud)")
                     }
-                InfoNoteCard("PENTING: Device ID harus sama persis dengan MQTT Device ID pada firmware (contoh esp1), huruf kecil/angka/tanda hubung, maksimal 24 karakter. Topic firmware tetap: novia/DeviceID/cmd/{relay,timer,schedule}; status/ACK: novia/DeviceID/state/#.")
+                    InfoNoteCard("PENTING: Device ID harus sama persis dengan MQTT Device ID pada firmware (contoh esp1), huruf kecil/angka/tanda hubung, maksimal 24 karakter. Topic firmware tetap: novia/DeviceID/cmd/{relay,timer,schedule}; status/ACK: novia/DeviceID/state/#.")
+                } else {
+                    ConfigSection("BLYNK HTTPS · MODE LEGACY")
+                    ConfigField(value = token, onChange = { token = it }, label = "Blynk Auth Token", secret = true)
+                    ConfigField(value = pins, onChange = { pins = it }, label = "Virtual Pin (contoh V0,V1,V2,V3)")
+                    InfoNoteCard("Mode Blynk dipertahankan untuk perangkat lama. Gunakan MQTT untuk firmware N2 IOT yang sudah migrasi.")
+                }
 
                 if (!isValid) {
                     val reason = when {
@@ -3079,11 +3093,13 @@ fun DeviceConfigDialog(
                         count !in 1..32 -> "Jumlah relay harus 1–32."
                         validMonitoringInterval == null || validMonitoringInterval !in 5..3600 -> "Interval monitoring harus 5–3600 detik."
                         deviceId.isBlank() -> "Device ID tidak boleh kosong."
-                        !deviceId.matches(Regex("^[a-z0-9-]{1,24}$")) -> "Device ID MQTT harus 1–24 karakter: huruf kecil, angka, atau tanda hubung. Samakan dengan firmware."
-                        host.isBlank() -> "Host broker MQTT wajib diisi."
-                        (validPort == null || validPort !in 1..65535) -> "Port MQTT tidak valid."
-                        username.isBlank() -> "Username MQTT wajib diisi."
-                        password.isBlank() -> "Password MQTT wajib diisi."
+                        protocol == MQTT_BROKER && !deviceId.matches(Regex("^[a-z0-9-]{1,24}$")) -> "Device ID MQTT harus 1–24 karakter: huruf kecil, angka, atau tanda hubung. Samakan dengan firmware."
+                        protocol == MQTT_BROKER && host.isBlank() -> "Host broker MQTT wajib diisi."
+                        protocol == MQTT_BROKER && (validPort == null || validPort !in 1..65535) -> "Port MQTT tidak valid."
+                        protocol == MQTT_BROKER && username.isBlank() -> "Username MQTT wajib diisi."
+                        protocol == MQTT_BROKER && password.isBlank() -> "Password MQTT wajib diisi."
+                        protocol != MQTT_BROKER && token.isBlank() -> "Blynk Auth Token wajib diisi."
+                        protocol != MQTT_BROKER && DeviceConfigValidation.relayPinError(pins, count) != null -> DeviceConfigValidation.relayPinError(pins, count) ?: "Periksa Virtual Pin."
                         else -> "Periksa kembali kolom wajib."
                     }
                     Surface(
@@ -3139,7 +3155,7 @@ fun DeviceConfigDialog(
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            "Kredensial broker disimpan terenkripsi AES-GCM. Koneksi MQTT menggunakan TLS jika diaktifkan.",
+                            "Password broker dan token Blynk lama dienkripsi AES-256 GCM sebelum disimpan. Koneksi MQTT menggunakan TLS jika diaktifkan.",
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -3156,10 +3172,13 @@ fun DeviceConfigDialog(
                             deviceId = deviceId.trim(),
                             name = name.trim(),
                             location = location.trim(),
+                            protocol = protocol,
                             relayCount = count,
                             relayNames = (0 until count).joinToString(",") { index ->
                                 relayNames.getOrNull(index)?.trim()?.takeIf { it.isNotBlank() } ?: "Relay ${index + 1}"
                             },
+                            blynkToken = token,
+                            blynkVirtualPins = pins.trim(),
                             mqttHost = host.trim(),
                             mqttPort = validPort ?: old?.mqttPort ?: 1883,
                             mqttUsername = username.trim(),
@@ -3253,4 +3272,50 @@ fun ConfigField(
             KeyboardOptions.Default
         }
     )
+}
+
+@Composable
+fun ProtocolChoice(
+    protocol: String,
+    onChange: (String) -> Unit
+) {
+    val options = listOf(MQTT_BROKER to "MQTT Broker (EMQX) · Utama", BLYNK to "Blynk HTTPS · Legacy")
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { (key, label) ->
+            val selected = protocol == key
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { onChange(key) },
+                shape = RoundedCornerShape(12.dp),
+                color = if (selected) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                },
+                border = BorderStroke(
+                    width = if (selected) 1.5.dp else 1.dp,
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                )
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    RadioButton(
+                        selected = selected,
+                        onClick = null
+                    )
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                        )
+                    )
+                }
+            }
+        }
+    }
 }
