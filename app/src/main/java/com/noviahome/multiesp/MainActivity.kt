@@ -193,6 +193,14 @@ fun NoviaApp() {
     var darkMode by remember {
         mutableStateOf(appearancePrefs.getString("theme_mode", "LIGHT") == "DARK")
     }
+    // Brand identity is stored separately from appearance settings and shared by header + drawer.
+    val brandPrefs = remember {
+        context.getSharedPreferences("novia_brand", android.content.Context.MODE_PRIVATE)
+    }
+    var brandName by remember {
+        mutableStateOf(brandPrefs.getString("brand_name", "N2 HOME")?.trim().orEmpty().ifBlank { "N2 HOME" })
+    }
+    var brandDialogOpen by remember { mutableStateOf(false) }
     val themeConfig = remember { NoviaThemeConfig() }
     var editorOpen by remember { mutableStateOf(false) }
     var editingDevice by remember {
@@ -439,7 +447,13 @@ fun NoviaApp() {
                                         .background(Color.White.copy(alpha = 0.16f)),
                                     contentAlignment = Alignment.Center
                                 ) { Icon(Icons.Default.Hub, contentDescription = null, tint = brandForeground, modifier = Modifier.size(24.dp)) }
-                                Text("N2", color = brandForeground, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp))
+                                Text(
+                                    brandName,
+                                    color = brandForeground,
+                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = 0.6.sp),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                                 Text("SMART HOME CONTROLLER", color = brandForeground.copy(alpha = 0.82f), style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp))
                             }
                             Text("MENU UTAMA", modifier = Modifier.padding(start = 28.dp, top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
@@ -458,6 +472,16 @@ fun NoviaApp() {
                                 label = { Text("Riwayat Aktivitas") },
                                 selected = false,
                                 onClick = { scope.launch { drawerState.close() }; showHistory = true },
+                                modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                            )
+                            NavigationDrawerItem(
+                                icon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                                label = { Text("Identitas Dashboard") },
+                                selected = brandDialogOpen,
+                                onClick = {
+                                    scope.launch { drawerState.close() }
+                                    brandDialogOpen = true
+                                },
                                 modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                             )
                             NavigationDrawerItem(
@@ -568,11 +592,13 @@ fun NoviaApp() {
                                 }
                                 Column {
                                     Text(
-                                        "N2",
+                                        brandName,
                                         style = MaterialTheme.typography.titleMedium.copy(
                                             fontWeight = FontWeight.Bold,
-                                            letterSpacing = 0.8.sp
-                                        )
+                                            letterSpacing = 0.4.sp
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         "SMART HOME CONTROLLER",
@@ -877,6 +903,48 @@ fun NoviaApp() {
                         Text("Batal")
                     }
                 }
+            )
+        }
+
+        if (brandDialogOpen) {
+            var editedBrand by remember(brandDialogOpen, brandName) { mutableStateOf(brandName) }
+            AlertDialog(
+                onDismissRequest = { brandDialogOpen = false },
+                icon = { Icon(Icons.Default.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                title = { Text("Identitas Dashboard", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Nama ini akan ditampilkan seragam di header dan sidebar.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedTextField(
+                            value = editedBrand,
+                            onValueChange = { value -> editedBrand = value.take(24) },
+                            singleLine = true,
+                            label = { Text("Nama brand") },
+                            placeholder = { Text("N2 HOME") },
+                            supportingText = { Text("${editedBrand.length}/24 karakter") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val normalized = editedBrand.trim().replace(Regex("\\s+"), " ")
+                        if (normalized.isNotBlank()) {
+                            brandName = normalized
+                            brandPrefs.edit().putString("brand_name", normalized).apply()
+                            brandDialogOpen = false
+                            Toast.makeText(context, "Nama dashboard disimpan", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(context, "Nama brand tidak boleh kosong", Toast.LENGTH_SHORT).show()
+                        }
+                    }) { Text("Simpan") }
+                },
+                dismissButton = { TextButton(onClick = { brandDialogOpen = false }) { Text("Batal") } },
+                shape = RoundedCornerShape(26.dp)
             )
         }
 
