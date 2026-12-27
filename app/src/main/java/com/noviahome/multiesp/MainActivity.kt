@@ -117,18 +117,17 @@ data class DeviceInput(
     val monitoringIntervalSec: Int
 )
 
-// N2 visual identity: deep navy foundation, electric blue/cyan controls,
-// warm orange highlights and a restrained mint status accent.
 private val PremiumDarkColors = darkColorScheme(
-    primary = Color(0xFF36BDF2),
+    primary = Color(0xFF42C7F4),
     onPrimary = Color(0xFF06283D),
-    primaryContainer = Color(0xFF123F61),
-    onPrimaryContainer = Color(0xFFD9F3FF),
-    secondary = Color(0xFF55D5C5),
+    primaryContainer = Color(0xFF153F60),
+    onPrimaryContainer = Color(0xFFDDF5FF),
+    secondary = Color(0xFF54D7C5),
     onSecondary = Color(0xFF07352F),
     secondaryContainer = Color(0xFF174D49),
-    onSecondaryContainer = Color(0xFFD5FAF4),
-    tertiary = Color(0xFFFFB45F),
+    onSecondaryContainer = Color(0xFFD8FBF5),
+    tertiary = Color(0xFFFFB568),
+    onTertiary = Color(0xFF442600),
     background = Color(0xFF0D1728),
     onBackground = Color(0xFFEAF3FC),
     surface = Color(0xFF142238),
@@ -153,6 +152,7 @@ private val PremiumLightColors = lightColorScheme(
     secondaryContainer = Color(0xFFDDF8FA),
     onSecondaryContainer = Color(0xFF064852),
     tertiary = Color(0xFFE99536),
+    onTertiary = Color(0xFFFFFFFF),
     background = Color(0xFFF4F8FC),
     onBackground = Color(0xFF172B42),
     surface = Color(0xFFFFFFFF),
@@ -595,9 +595,9 @@ fun NoviaApp() {
                         contentPadding = PaddingValues(vertical = 12.dp)
                     ) {
                         item {
-                            val brandStart = Color(0xFF087FC4)
-                            val brandEnd = Color(0xFF12AFC4)
-                            val brandForeground = Color.White
+                            val brandStart = Color(0xFF10A37F)
+                            val brandEnd = Color(0xFF176B5B)
+                            val brandForeground = if ((brandStart.luminance() + brandEnd.luminance()) / 2f > 0.48f) Color(0xFF111827) else Color.White
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -609,11 +609,11 @@ fun NoviaApp() {
                             ) {
                                 Box(
                                     modifier = Modifier.size(42.dp).clip(RoundedCornerShape(14.dp))
-                                        .background(Color.White.copy(alpha = 0.94f)),
+                                        .background(Color.White.copy(alpha = 0.16f)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     StyledIconImage(brandImageUri, brandIconStyle, Modifier.fillMaxSize().padding(1.dp)) {
-                                        Icon(brandIconVector(brandIconId), contentDescription = "Ikon brand", tint = Color(0xFF087FC4), modifier = Modifier.size(24.dp))
+                                        Icon(brandIconVector(brandIconId), contentDescription = "Ikon brand", tint = brandForeground, modifier = Modifier.size(24.dp))
                                     }
                                 }
                                 Text(
@@ -721,8 +721,8 @@ fun NoviaApp() {
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
                 if (!localModeOpen) Surface(
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-                    shadowElevation = 1.dp
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
+                    shadowElevation = 0.5.dp
                 ) {
                     TopAppBar(
                         navigationIcon = {
@@ -745,9 +745,8 @@ fun NoviaApp() {
                                         .background(
                                             Brush.linearGradient(
                                                 listOf(
-                                                    Color(0xFFEAF7FF),
-                                                    Color(0xFFDDF8FA),
-                                                    Color(0xFFFFF5E9)
+                                                    MaterialTheme.colorScheme.primaryContainer,
+                                                    MaterialTheme.colorScheme.secondaryContainer
                                                 )
                                             )
                                         )
@@ -755,12 +754,7 @@ fun NoviaApp() {
                                     contentAlignment = Alignment.Center
                                 ) {
                                     StyledIconImage(brandImageUri, brandIconStyle, Modifier.fillMaxSize().padding(1.dp)) {
-                                        Icon(
-                                            brandIconVector(brandIconId),
-                                            contentDescription = "Ikon brand",
-                                            tint = Color(0xFF087FC4),
-                                            modifier = Modifier.size(22.dp)
-                                        )
+                                        Icon(brandIconVector(brandIconId), contentDescription = "Ikon brand", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
                                     }
                                 }
                                 Column {
@@ -811,9 +805,9 @@ fun NoviaApp() {
             bottomBar = {
                 if (!localModeOpen) {
                     NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
+                        containerColor = MaterialTheme.colorScheme.surface,
                         contentColor = MaterialTheme.colorScheme.onSurface,
-                        tonalElevation = 4.dp,
+                        tonalElevation = 2.dp,
                         windowInsets = NavigationBarDefaults.windowInsets
                     ) {
                         val destinations = listOf(
@@ -839,7 +833,7 @@ fun NoviaApp() {
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = MaterialTheme.colorScheme.primary,
                                     selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f),
                                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -860,7 +854,7 @@ fun NoviaApp() {
                     ScrollableTabRow(
                         selectedTabIndex = selectedDeviceIndex,
                         edgePadding = 16.dp,
-                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                        containerColor = MaterialTheme.colorScheme.surface,
                         contentColor = MaterialTheme.colorScheme.primary,
                         divider = {}
                     ) {
@@ -1568,7 +1562,7 @@ private fun PowerMonitorPanel(
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         shadowElevation = 3.dp
@@ -2100,8 +2094,8 @@ private fun StatChipCard(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.9f))
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
@@ -2456,7 +2450,7 @@ fun DeviceCard(
                 MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.82f)
             }
         ),
-        shadowElevation = 4.dp
+        shadowElevation = 2.dp
     ) {
         Column(
             modifier = Modifier.padding(16.dp)
