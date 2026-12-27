@@ -4,18 +4,7 @@ import android.os.Bundle
 import android.net.Uri
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.Rect
-import android.graphics.RectF
 import android.content.Intent
-import android.content.pm.ShortcutInfo
-import android.content.pm.ShortcutManager
-import android.graphics.drawable.Icon as AndroidIcon
-import android.os.Build
-import android.content.ComponentName
-import android.content.pm.PackageManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebResourceRequest
@@ -183,33 +172,6 @@ private fun brandIconVector(iconId: String): ImageVector = when (iconId) {
     else -> Icons.Default.Hub
 }
 
-/** Switches launcher aliases without restarting the running activity. */
-private fun applyLauncherIcon(context: android.content.Context, requestedIcon: String) {
-    val selected = requestedIcon.lowercase().takeIf { it in setOf("home", "hub", "bolt", "security") } ?: "home"
-    val aliases = mapOf(
-        "home" to ComponentName(context, "${context.packageName}.LauncherHome"),
-        "hub" to ComponentName(context, "${context.packageName}.LauncherHub"),
-        "bolt" to ComponentName(context, "${context.packageName}.LauncherBolt"),
-        "security" to ComponentName(context, "${context.packageName}.LauncherSecurity")
-    )
-    val packageManager = context.packageManager
-    // Enable the new launcher entry first so the app never temporarily loses its launcher icon.
-    aliases[selected]?.let {
-        packageManager.setComponentEnabledSetting(
-            it,
-            PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-            PackageManager.DONT_KILL_APP
-        )
-    }
-    aliases.filterKeys { it != selected }.values.forEach { component ->
-        packageManager.setComponentEnabledSetting(
-            component,
-            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-            PackageManager.DONT_KILL_APP
-        )
-    }
-}
-
 /** Reads a user-selected image URI into a bitmap without adding an image-loading dependency. */
 private fun readUserImage(context: android.content.Context, uri: Uri): Bitmap? = try {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -248,67 +210,6 @@ private fun saveIconStyle(prefs: android.content.SharedPreferences, prefix: Stri
         .putInt("${prefix}_border_color", style.borderColor)
         .putInt("${prefix}_background_color", style.backgroundColor)
         .apply()
-}
-
-private fun iconPath(shape: String, size: Float, inset: Float = 0f): Path {
-    val bounds = RectF(inset, inset, size - inset, size - inset)
-    return Path().apply {
-        if (shape == "circle") addCircle(size / 2f, size / 2f, (size / 2f) - inset, Path.Direction.CW)
-        else addRoundRect(bounds, size * 0.22f, size * 0.22f, Path.Direction.CW)
-    }
-}
-
-/** Crops a selected image to fill a styled square/circle shortcut bitmap. */
-private fun createStyledShortcutBitmap(context: android.content.Context, imageUri: Uri, style: CustomIconStyle): Bitmap? {
-    val source = readUserImage(context, imageUri) ?: return null
-    val size = 384
-    val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(output)
-    if (style.backgroundColor ushr 24 != 0) canvas.drawColor(style.backgroundColor)
-
-    val scale = maxOf(size.toFloat() / source.width, size.toFloat() / source.height)
-    val cropWidth = size / scale
-    val cropHeight = size / scale
-    val left = (source.width - cropWidth) / 2f
-    val top = (source.height - cropHeight) / 2f
-    val sourceRect = Rect(left.toInt(), top.toInt(), (left + cropWidth).toInt(), (top + cropHeight).toInt())
-    val destination = RectF(0f, 0f, size.toFloat(), size.toFloat())
-    val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    canvas.save()
-    canvas.clipPath(iconPath(style.shape, size.toFloat()))
-    canvas.drawBitmap(source, sourceRect, destination, imagePaint)
-    canvas.restore()
-
-    if (style.borderEnabled && style.borderWidthDp > 0f) {
-        val density = context.resources.displayMetrics.density
-        val stroke = (style.borderWidthDp * density).coerceIn(1f, size / 8f)
-        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = style.borderColor
-            this.style = Paint.Style.STROKE
-            strokeWidth = stroke
-        }
-        canvas.drawPath(iconPath(style.shape, size.toFloat(), stroke / 2f), borderPaint)
-    }
-    return output
-}
-
-/** Creates/updates a launcher shortcut with an independent styled user-selected image. */
-private fun pinCustomAppShortcut(context: android.content.Context, imageUri: Uri, style: CustomIconStyle): Boolean {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
-    val manager = context.getSystemService(ShortcutManager::class.java) ?: return false
-    if (!manager.isRequestPinShortcutSupported) return false
-    val iconBitmap = createStyledShortcutBitmap(context, imageUri, style) ?: return false
-    val launchIntent = Intent(context, MainActivity::class.java).apply {
-        action = Intent.ACTION_VIEW
-        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-    }
-    val shortcut = ShortcutInfo.Builder(context, "novia_home_custom_icon")
-        .setShortLabel("N2 HOME")
-        .setLongLabel("N2 HOME Smart Home")
-        .setIcon(AndroidIcon.createWithBitmap(iconBitmap))
-        .setIntent(launchIntent)
-        .build()
-    return manager.requestPinShortcut(shortcut, null)
 }
 
 @Composable
@@ -453,27 +354,14 @@ fun NoviaApp() {
         mutableStateOf(brandPrefs.getString("brand_icon", "home")?.takeIf { it in setOf("home", "hub", "bolt", "security") } ?: "home")
     }
     var brandImageUri by remember { mutableStateOf(brandPrefs.getString("brand_image_uri", null)) }
-    var appImageUri by remember { mutableStateOf(brandPrefs.getString("app_image_uri", null)) }
     var brandIconStyle by remember { mutableStateOf(loadIconStyle(brandPrefs, "brand_style")) }
-    var appIconStyle by remember { mutableStateOf(loadIconStyle(brandPrefs, "app_style")) }
     var brandDialogOpen by remember { mutableStateOf(false) }
-    var appIconDialogOpen by remember { mutableStateOf(false) }
     val brandImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             brandImageUri = uri.toString()
             brandPrefs.edit().putString("brand_image_uri", uri.toString()).apply()
             Toast.makeText(context, "Ikon brand diperbarui", Toast.LENGTH_SHORT).show()
-        }
-    }
-    val appImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            appImageUri = uri.toString()
-            brandPrefs.edit().putString("app_image_uri", uri.toString()).apply()
-            val pinned = pinCustomAppShortcut(context, uri, appIconStyle)
-            val message = if (pinned) "Permintaan shortcut ikon custom dikirim ke launcher" else "Launcher tidak mendukung pin shortcut atau gambar tidak dapat dibaca"
-            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
         }
     }
     val themeConfig = remember { NoviaThemeConfig() }
@@ -760,16 +648,6 @@ fun NoviaApp() {
                                 onClick = {
                                     scope.launch { drawerState.close() }
                                     brandDialogOpen = true
-                                },
-                                modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                            )
-                            NavigationDrawerItem(
-                                icon = { Icon(Icons.Default.Home, contentDescription = null) },
-                                label = { Text("Ikon Aplikasi Android") },
-                                selected = appIconDialogOpen,
-                                onClick = {
-                                    scope.launch { drawerState.close() }
-                                    appIconDialogOpen = true
                                 },
                                 modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                             )
@@ -1283,49 +1161,6 @@ fun NoviaApp() {
                     }) { Text("Simpan") }
                 },
                 dismissButton = { TextButton(onClick = { brandDialogOpen = false }) { Text("Batal") } },
-                shape = RoundedCornerShape(26.dp)
-            )
-        }
-
-        if (appIconDialogOpen) {
-            AlertDialog(
-                onDismissRequest = { appIconDialogOpen = false },
-                icon = { Icon(Icons.Default.Home, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                title = { Text("Ikon Aplikasi Android", fontWeight = FontWeight.Bold) },
-                text = {
-                    Column(modifier = Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Pilih gambar sendiri untuk shortcut N2 HOME di layar utama Android. Pengaturan ini terpisah dari ikon Brand.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Box(Modifier.size(58.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-                                StyledIconImage(appImageUri, appIconStyle, Modifier.fillMaxSize().padding(1.dp)) {
-                                    Icon(Icons.Default.Home, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(30.dp))
-                                }
-                            }
-                            Column(Modifier.weight(1f)) {
-                                Text(if (appImageUri == null) "Belum ada gambar custom" else "Gambar aplikasi tersimpan", style = MaterialTheme.typography.bodyMedium)
-                                Text("Launcher dapat meminta konfirmasi pin shortcut.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                        OutlinedButton(onClick = { appImagePicker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Pilih gambar aplikasi dari Galeri")
-                        }
-                        Text("Tampilan Ikon Aplikasi", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        IconStyleEditor(appIconStyle) { updated ->
-                            appIconStyle = updated
-                            saveIconStyle(brandPrefs, "app_style", updated)
-                        }
-                        if (appImageUri != null) {
-                            OutlinedButton(onClick = {
-                                val pinned = pinCustomAppShortcut(context, Uri.parse(appImageUri!!), appIconStyle)
-                                Toast.makeText(context, if (pinned) "Permintaan shortcut custom dikirim" else "Launcher tidak mendukung pin shortcut", Toast.LENGTH_LONG).show()
-                            }, modifier = Modifier.fillMaxWidth()) {
-                                Text("Terapkan / Perbarui Shortcut")
-                            }
-                        }
-                        Text("Catatan: ini membuat shortcut custom. Ikon aplikasi utama yang dikelola launcher tidak selalu bisa diganti langsung oleh Android.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                },
-                confirmButton = { TextButton(onClick = { appIconDialogOpen = false }) { Text("Selesai") } },
                 shape = RoundedCornerShape(26.dp)
             )
         }
