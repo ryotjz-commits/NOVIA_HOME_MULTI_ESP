@@ -117,52 +117,54 @@ data class DeviceInput(
     val monitoringIntervalSec: Int
 )
 
+// N2 visual identity: deep navy foundation, electric blue/cyan controls,
+// warm orange highlights and a restrained mint status accent.
 private val PremiumDarkColors = darkColorScheme(
-    primary = Color(0xFF63D6B5),
-    onPrimary = Color(0xFF062B25),
-    primaryContainer = Color(0xFF17483F),
-    onPrimaryContainer = Color(0xFFD1FAEC),
-    secondary = Color(0xFF8ADCC5),
-    onSecondary = Color(0xFF082F27),
-    secondaryContainer = Color(0xFF1D5146),
-    onSecondaryContainer = Color(0xFFD8F8EC),
-    tertiary = Color(0xFFE8BD72),
-    background = Color(0xFF111A1C),
-    onBackground = Color(0xFFEAF2F0),
-    surface = Color(0xFF192326),
-    onSurface = Color(0xFFEAF2F0),
-    surfaceVariant = Color(0xFF243135),
-    onSurfaceVariant = Color(0xFFA4B5B4),
-    outline = Color(0xFF46595A),
-    outlineVariant = Color(0xFF304144),
-    error = Color(0xFFF87171),
+    primary = Color(0xFF36BDF2),
+    onPrimary = Color(0xFF06283D),
+    primaryContainer = Color(0xFF123F61),
+    onPrimaryContainer = Color(0xFFD9F3FF),
+    secondary = Color(0xFF55D5C5),
+    onSecondary = Color(0xFF07352F),
+    secondaryContainer = Color(0xFF174D49),
+    onSecondaryContainer = Color(0xFFD5FAF4),
+    tertiary = Color(0xFFFFB45F),
+    background = Color(0xFF0D1728),
+    onBackground = Color(0xFFEAF3FC),
+    surface = Color(0xFF142238),
+    onSurface = Color(0xFFEAF3FC),
+    surfaceVariant = Color(0xFF1D3049),
+    onSurfaceVariant = Color(0xFFA8BBD0),
+    outline = Color(0xFF405873),
+    outlineVariant = Color(0xFF2A405B),
+    error = Color(0xFFFF7777),
     onError = Color(0xFF450A0A),
     errorContainer = Color(0xFF7F1D1D),
-    onErrorContainer = Color(0xFFFEE2E2)
+    onErrorContainer = Color(0xFFFFE5E5)
 )
 
 private val PremiumLightColors = lightColorScheme(
-    primary = Color(0xFF087F68),
+    primary = Color(0xFF087FC4),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFDDF4EC),
-    onPrimaryContainer = Color(0xFF073D33),
-    secondary = Color(0xFF279A80),
+    primaryContainer = Color(0xFFDDF2FF),
+    onPrimaryContainer = Color(0xFF073B60),
+    secondary = Color(0xFF12AFC4),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFDDF2EA),
-    onSecondaryContainer = Color(0xFF124D40),
-    tertiary = Color(0xFFB77932),
-    background = Color(0xFFF3F7F6),
-    onBackground = Color(0xFF172B29),
+    secondaryContainer = Color(0xFFDDF8FA),
+    onSecondaryContainer = Color(0xFF064852),
+    tertiary = Color(0xFFE99536),
+    background = Color(0xFFF4F8FC),
+    onBackground = Color(0xFF172B42),
     surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF172B29),
-    surfaceVariant = Color(0xFFEAF1EF),
-    onSurfaceVariant = Color(0xFF647572),
-    outline = Color(0xFFD2DFDB),
-    outlineVariant = Color(0xFFE3ECE8),
-    error = Color(0xFFDC2626),
+    onSurface = Color(0xFF172B42),
+    surfaceVariant = Color(0xFFECF3F9),
+    onSurfaceVariant = Color(0xFF63778C),
+    outline = Color(0xFFD3E0EB),
+    outlineVariant = Color(0xFFE4EDF5),
+    error = Color(0xFFDC4545),
     onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFFEE2E2),
-    onErrorContainer = Color(0xFF991B1B)
+    errorContainer = Color(0xFFFFE4E4),
+    onErrorContainer = Color(0xFF8F2020)
 )
 
 private fun brandIconVector(iconId: String): ImageVector = when (iconId) {
@@ -593,9 +595,9 @@ fun NoviaApp() {
                         contentPadding = PaddingValues(vertical = 12.dp)
                     ) {
                         item {
-                            val brandStart = Color(0xFF10A37F)
-                            val brandEnd = Color(0xFF176B5B)
-                            val brandForeground = if ((brandStart.luminance() + brandEnd.luminance()) / 2f > 0.48f) Color(0xFF111827) else Color.White
+                            val brandStart = Color(0xFF087FC4)
+                            val brandEnd = Color(0xFF12AFC4)
+                            val brandForeground = Color.White
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -607,11 +609,11 @@ fun NoviaApp() {
                             ) {
                                 Box(
                                     modifier = Modifier.size(42.dp).clip(RoundedCornerShape(14.dp))
-                                        .background(Color.White.copy(alpha = 0.16f)),
+                                        .background(Color.White.copy(alpha = 0.94f)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     StyledIconImage(brandImageUri, brandIconStyle, Modifier.fillMaxSize().padding(1.dp)) {
-                                        Icon(brandIconVector(brandIconId), contentDescription = "Ikon brand", tint = brandForeground, modifier = Modifier.size(24.dp))
+                                        Icon(brandIconVector(brandIconId), contentDescription = "Ikon brand", tint = Color(0xFF087FC4), modifier = Modifier.size(24.dp))
                                     }
                                 }
                                 Text(
@@ -743,15 +745,22 @@ fun NoviaApp() {
                                         .background(
                                             Brush.linearGradient(
                                                 listOf(
-                                                    MaterialTheme.colorScheme.primary,
-                                                    MaterialTheme.colorScheme.secondary
+                                                    Color(0xFFEAF7FF),
+                                                    Color(0xFFDDF8FA),
+                                                    Color(0xFFFFF5E9)
                                                 )
                                             )
-                                        ),
+                                        )
+                                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     StyledIconImage(brandImageUri, brandIconStyle, Modifier.fillMaxSize().padding(1.dp)) {
-                                        Icon(brandIconVector(brandIconId), contentDescription = "Ikon brand", tint = Color.White, modifier = Modifier.size(22.dp))
+                                        Icon(
+                                            brandIconVector(brandIconId),
+                                            contentDescription = "Ikon brand",
+                                            tint = Color(0xFF087FC4),
+                                            modifier = Modifier.size(22.dp)
+                                        )
                                     }
                                 }
                                 Column {
