@@ -513,6 +513,8 @@ fun NoviaApp() {
     var selectedDeviceId by remember { mutableStateOf<Long?>(context.getSharedPreferences("novia_widget", android.content.Context.MODE_PRIVATE).getLong("selected_device_id", -1L).takeIf { it > 0L }) }
 
     var selectedSection by remember { mutableIntStateOf(0) }
+    val panelPrefs = remember { context.getSharedPreferences("novia_panel_ui", android.content.Context.MODE_PRIVATE) }
+    var panelListMode by remember { mutableStateOf(panelPrefs.getBoolean("list_mode", false)) }
 
     val communication = remember { DeviceCommunicationManager() }
     val relayStates = remember { mutableStateMapOf<String, Boolean>() }
@@ -830,7 +832,7 @@ fun NoviaApp() {
                                 )
                             }
                             HorizontalDivider(modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                            if (devices.isNotEmpty() && selectedSection != 0) {
+                            if (devices.isNotEmpty() && selectedSection in 1..2) {
                                 Text(
                                     "PERANGKAT TERDAFTAR",
                                     modifier = Modifier.padding(start = 28.dp, top = 4.dp, bottom = 8.dp),
@@ -983,11 +985,10 @@ fun NoviaApp() {
                         windowInsets = NavigationBarDefaults.windowInsets
                     ) {
                         val destinations = listOf(
-                            Triple("Home", Icons.Default.Home, 0),
-                            Triple("Monitor", Icons.Default.ShowChart, 1),
-                            Triple("Jadwal", Icons.Default.CalendarMonth, 2),
-                            Triple("Timer", Icons.Default.Timer, 3),
-                            Triple("Energi", Icons.Default.Bolt, 4)
+                            Triple("HOME", Icons.Default.Home, 0),
+                            Triple("MONITOR", Icons.Default.ShowChart, 1),
+                            Triple("PANEL", Icons.Default.Devices, 2),
+                            Triple("PENGATURAN", Icons.Default.Settings, 3)
                         )
                         destinations.forEach { (label, icon, section) ->
                             NavigationBarItem(
@@ -1062,7 +1063,7 @@ fun NoviaApp() {
                     .fillMaxSize()
                     .padding(padding)
             ) {
-                if (devices.isNotEmpty() && selectedSection != 0) {
+                if (devices.isNotEmpty() && selectedSection in 1..2) {
                     ScrollableTabRow(
                         selectedTabIndex = selectedDeviceIndex,
                         edgePadding = 16.dp,
@@ -1124,6 +1125,43 @@ fun NoviaApp() {
                                 }
                             )
                         }
+                    } else if (selectedSection == 3) {
+                        item(key = "settings-center") {
+                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                Text("PENGATURAN", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                Text("Atur tampilan aplikasi, identitas NOVIA HOME, dan koneksi perangkat.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+                                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Text("Tampilan", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text("Mode gelap")
+                                                Text("Tema aplikasi", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                            Switch(checked = darkMode, onCheckedChange = { enabled ->
+                                                darkMode = enabled
+                                                appearancePrefs.edit().putString("theme_mode", if (enabled) "DARK" else "LIGHT").apply()
+                                            })
+                                        }
+                                        HorizontalDivider()
+                                        Text("Identitas aplikasi", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                        Text("Nama: $brandName", style = MaterialTheme.typography.bodyMedium)
+                                        OutlinedButton(onClick = { brandDialogOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                                            Icon(Icons.Default.Edit, contentDescription = null)
+                                            Text("Atur nama dan ikon brand", modifier = Modifier.padding(start = 8.dp))
+                                        }
+                                    }
+                                }
+                                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+                                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Text("Koneksi & akun", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                        OutlinedButton(onClick = { brokerManagerOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Kelola akun broker") }
+                                        OutlinedButton(onClick = { mqttRuntimeOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Konfigurasi MQTT Runtime") }
+                                        OutlinedButton(onClick = { showHistory = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.History, null); Text("Riwayat aktivitas", Modifier.padding(start = 8.dp)) }
+                                    }
+                                }
+                            }
+                        }
                     } else if (selectedDevice == null) {
                         item(key = "empty-device-state") {
                             EmptyDeviceState(
@@ -1135,9 +1173,28 @@ fun NoviaApp() {
                                 }
                             )
                         }
-                    } else if (selectedSection in 1..4) {
-                        if (selectedSection == 1) {
-                            item(key = "component-registry-actions-${selectedDevice.id}") {
+                    } else if (selectedSection == 1) {
+                        item(key = "monitor-view-${selectedDevice.id}") {
+                            ComponentCapabilityPanel(
+                                capability = ComponentCapability.MONITOR,
+                                components = registeredComponents,
+                                latestTelemetry = latestComponentTelemetry,
+                                onWrite = { _, _ -> }
+                            )
+                        }
+                    } else if (selectedSection == 2) {
+                        item(key = "panel-center-${selectedDevice.id}") {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("PANEL KOMPONEN", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                        Text("${registeredComponents.count { it.enabled }} komponen aktif · ${selectedDevice.name}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    SingleChoiceSegmentedButtonRow {
+                                        SegmentedButton(selected = !panelListMode, onClick = { panelListMode = false; panelPrefs.edit().putBoolean("list_mode", false).apply() }, shape = SegmentedButtonDefaults.itemShape(0, 2)) { Text("Card") }
+                                        SegmentedButton(selected = panelListMode, onClick = { panelListMode = true; panelPrefs.edit().putBoolean("list_mode", true).apply() }, shape = SegmentedButtonDefaults.itemShape(1, 2)) { Text("List") }
+                                    }
+                                }
                                 ComponentRegistryPanel(
                                     components = registeredComponents,
                                     busy = componentManagerBusy,
@@ -1160,52 +1217,24 @@ fun NoviaApp() {
                                         }
                                     }
                                 )
-                            }
-                        }
-                        val capability = when (selectedSection) {
-                            1 -> ComponentCapability.MONITOR
-                            2 -> ComponentCapability.SCHEDULE
-                            3 -> ComponentCapability.TIMER
-                            else -> ComponentCapability.ENERGY
-                        }
-                        item(key = "component-view-${selectedDevice.id}-${capability.wireName}") {
-                            ComponentCapabilityPanel(
-                                capability = capability,
-                                components = registeredComponents,
-                                latestTelemetry = latestComponentTelemetry,
-                                onWrite = { componentKey, value ->
-                                    val component = registeredComponents.firstOrNull { it.componentKey == componentKey }
-                                    if (component == null) {
-                                        Toast.makeText(context, "Komponen tidak ditemukan di Registry", Toast.LENGTH_LONG).show()
-                                    } else scope.launch {
-                                        val componentBound = selectedDevice.brokerAccountId?.let { accountId ->
-                                            mqttCommandDispatcher.dispatchComponentBinding(component, accountId, value)
-                                        }
-                                        val result = componentBound ?: mqttCommandDispatcher.dispatch(
-                                            component = component,
-                                            value = value,
-                                            dashboards = brokerDashboards,
-                                            panels = brokerPanels
-                                        )
-                                        result.onFailure { error -> Toast.makeText(context, "Perintah MQTT gagal: ${error.message}", Toast.LENGTH_LONG).show() }
-                                            .onSuccess { dispatch ->
-                                                if (!dispatch.handled) {
-                                                    val legacy = mqttCommandDispatcher.dispatch(
-                                                        component = component,
-                                                        value = value,
-                                                        dashboards = brokerDashboards,
-                                                        panels = brokerPanels
-                                                    )
-                                                    legacy.onFailure { error -> Toast.makeText(context, "Perintah MQTT gagal: ${error.message}", Toast.LENGTH_LONG).show() }
-                                                        .onSuccess { legacyDispatch ->
-                                                            if (!legacyDispatch.handled) communication.writeComponent(selectedDevice, component, value)
-                                                                .onFailure { error -> Toast.makeText(context, "Perintah komponen gagal: ${error.message}", Toast.LENGTH_LONG).show() }
-                                                        }
+                                UniversalComponentRenderer(
+                                    components = registeredComponents.filter { it.enabled },
+                                    latestTelemetry = latestComponentTelemetry,
+                                    onWrite = { componentKey, value ->
+                                        val component = registeredComponents.firstOrNull { it.componentKey == componentKey }
+                                        if (component != null) scope.launch {
+                                            val componentBound = selectedDevice.brokerAccountId?.let { accountId -> mqttCommandDispatcher.dispatchComponentBinding(component, accountId, value) }
+                                            val result = componentBound ?: mqttCommandDispatcher.dispatch(component, value, brokerDashboards, brokerPanels)
+                                            result.onFailure { error -> Toast.makeText(context, "Perintah MQTT gagal: ${error.message}", Toast.LENGTH_LONG).show() }
+                                                .onSuccess { dispatch ->
+                                                    if (!dispatch.handled) communication.writeComponent(selectedDevice, component, value)
+                                                        .onFailure { error -> Toast.makeText(context, "Perintah komponen gagal: ${error.message}", Toast.LENGTH_LONG).show() }
                                                 }
-                                            }
-                                    }
-                                }
-                            )
+                                        }
+                                    },
+                                    listMode = panelListMode
+                                )
+                            }
                         }
                     }
 
