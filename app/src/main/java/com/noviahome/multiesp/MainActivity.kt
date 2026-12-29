@@ -97,6 +97,7 @@ import androidx.compose.ui.unit.sp
 import com.noviahome.multiesp.protocol.DeviceCommunicationManager
 import com.noviahome.multiesp.ui.component.UniversalComponentRenderer
 import com.noviahome.multiesp.ui.component.ComponentRegistryPanel
+import com.noviahome.multiesp.ui.broker.BrokerAccountManagerDialog
 import com.noviahome.multiesp.component.ComponentRepository
 import com.noviahome.multiesp.component.ComponentDefinition
 import com.noviahome.multiesp.DeviceComponentEntity
@@ -343,6 +344,13 @@ fun NoviaApp() {
     val devices by dao.observeAll()
         .collectAsState(initial = emptyList())
     val eventDao = remember { DeviceDatabase.getDatabase(context).relayEventDao() }
+    val appDatabase = remember { DeviceDatabase.getDatabase(context) }
+    val brokerAccountDao = remember { appDatabase.mqttBrokerAccountDao() }
+    val brokerDashboardDao = remember { appDatabase.mqttDashboardDao() }
+    val brokerPanelDao = remember { appDatabase.mqttDashboardPanelDao() }
+    val brokerAccounts by brokerAccountDao.observeAll().collectAsState(initial = emptyList())
+    val brokerDashboards by brokerDashboardDao.observeAll().collectAsState(initial = emptyList())
+    var brokerManagerOpen by remember { mutableStateOf(false) }
     val recentEvents by eventDao.observeRecent().collectAsState(initial = emptyList())
     var showHistory by remember { mutableStateOf(false) }
     val localPrefs = remember { context.getSharedPreferences("local_webview", android.content.Context.MODE_PRIVATE) }
@@ -652,6 +660,13 @@ fun NoviaApp() {
                                     scope.launch { drawerState.close() }
                                     if (!saving) { editingDevice = null; editorOpen = true }
                                 },
+                                modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                            )
+                            NavigationDrawerItem(
+                                icon = { Icon(Icons.Default.Router, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                                label = { Text("MQTT Broker & Dashboard", fontWeight = FontWeight.SemiBold) },
+                                selected = brokerManagerOpen,
+                                onClick = { scope.launch { drawerState.close() }; brokerManagerOpen = true },
                                 modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                             )
                             NavigationDrawerItem(
@@ -1140,6 +1155,42 @@ fun NoviaApp() {
                 dismissButton = {
                     TextButton(onClick = { devicePendingDelete = null }) {
                         Text("Batal")
+                    }
+                }
+            )
+        }
+
+        if (brokerManagerOpen) {
+            BrokerAccountManagerDialog(
+                accounts = brokerAccounts,
+                dashboards = brokerDashboards,
+                onDismiss = { brokerManagerOpen = false },
+                onAddAccount = { accountName, host, port, username, password, clientId, tls ->
+                    scope.launch {
+                        runCatching {
+                            val accountId = brokerAccountDao.insert(MqttBrokerAccountEntity(
+                                name = accountName, host = host, port = port, username = username,
+                                passwordEncrypted = SecureStorage.encrypt(password), clientId = clientId, tls = tls
+                            ))
+                            brokerDashboardDao.insert(MqttDashboardEntity(
+                                brokerAccountId = accountId, name = "Dashboard Utama", isDefault = true
+                            ))
+                        }.onFailure { Toast.makeText(context, "Gagal menyimpan akun broker: ${it.message}", Toast.LENGTH_LONG).show() }
+                    }
+                },
+                onAddDashboard = { accountId, dashboardName ->
+                    scope.launch {
+                        runCatching { brokerDashboardDao.insert(MqttDashboardEntity(brokerAccountId = accountId, name = dashboardName, isDefault = brokerDashboards.none { it.brokerAccountId == accountId })) }
+                            .onFailure { Toast.makeText(context, "Gagal membuat dashboard: ${it.message}", Toast.LENGTH_LONG).show() }
+                    }
+                },
+                onDeleteAccount = { account ->
+                    scope.launch {
+                        runCatching {
+                            brokerDashboards.filter { it.brokerAccountId == account.id }.forEach { brokerPanelDao.deleteForDashboard(it.id) }
+                            brokerDashboardDao.deleteForAccount(account.id)
+                            brokerAccountDao.delete(account.id)
+                        }.onFailure { Toast.makeText(context, "Gagal menghapus akun broker", Toast.LENGTH_LONG).show() }
                     }
                 }
             )

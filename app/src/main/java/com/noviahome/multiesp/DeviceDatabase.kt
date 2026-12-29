@@ -159,9 +159,80 @@ interface DeviceDao {
     suspend fun deleteAll()
 }
 
+
+@Entity(tableName = "mqtt_broker_accounts", indices = [Index("createdAt")])
+data class MqttBrokerAccountEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val host: String,
+    val port: Int = 8883,
+    val username: String = "",
+    val passwordEncrypted: String = "",
+    val clientId: String = "",
+    val tls: Boolean = true,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "mqtt_dashboards", indices = [Index("brokerAccountId")])
+data class MqttDashboardEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val brokerAccountId: Long,
+    val name: String,
+    val isDefault: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "mqtt_dashboard_panels", indices = [Index("dashboardId"), Index(value = ["dashboardId", "sortOrder"])])
+data class MqttDashboardPanelEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val dashboardId: Long,
+    val panelType: String,
+    val panelName: String,
+    val publishTopic: String = "",
+    val subscribeTopic: String = "",
+    val payloadOn: String = "",
+    val payloadOff: String = "",
+    val payloadFormat: String = "JSON",
+    val configJson: String = "{}",
+    val sortOrder: Int = 0,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Dao
+interface MqttBrokerAccountDao {
+    @Query("SELECT * FROM mqtt_broker_accounts ORDER BY createdAt, id")
+    fun observeAll(): Flow<List<MqttBrokerAccountEntity>>
+    @Insert suspend fun insert(item: MqttBrokerAccountEntity): Long
+    @Update suspend fun update(item: MqttBrokerAccountEntity)
+    @Query("DELETE FROM mqtt_broker_accounts WHERE id = :id") suspend fun delete(id: Long)
+}
+
+@Dao
+interface MqttDashboardDao {
+    @Query("SELECT * FROM mqtt_dashboards WHERE brokerAccountId = :accountId ORDER BY isDefault DESC, id")
+    fun observeForAccount(accountId: Long): Flow<List<MqttDashboardEntity>>
+    @Query("SELECT * FROM mqtt_dashboards ORDER BY brokerAccountId, isDefault DESC, id")
+    fun observeAll(): Flow<List<MqttDashboardEntity>>
+    @Insert suspend fun insert(item: MqttDashboardEntity): Long
+    @Update suspend fun update(item: MqttDashboardEntity)
+    @Query("DELETE FROM mqtt_dashboards WHERE id = :id") suspend fun delete(id: Long)
+    @Query("DELETE FROM mqtt_dashboards WHERE brokerAccountId = :accountId") suspend fun deleteForAccount(accountId: Long)
+}
+
+@Dao
+interface MqttDashboardPanelDao {
+    @Query("SELECT * FROM mqtt_dashboard_panels WHERE dashboardId = :dashboardId ORDER BY sortOrder, id")
+    fun observeForDashboard(dashboardId: Long): Flow<List<MqttDashboardPanelEntity>>
+    @Insert suspend fun insert(item: MqttDashboardPanelEntity): Long
+    @Update suspend fun update(item: MqttDashboardPanelEntity)
+    @Query("DELETE FROM mqtt_dashboard_panels WHERE id = :id") suspend fun delete(id: Long)
+    @Query("DELETE FROM mqtt_dashboard_panels WHERE dashboardId = :dashboardId") suspend fun deleteForDashboard(dashboardId: Long)
+}
+
 @Database(
-    entities = [EspDeviceEntity::class, RelayEventEntity::class, DeviceComponentEntity::class, ComponentTelemetryEntity::class, ComponentEventEntity::class],
-    version = 5,
+    entities = [EspDeviceEntity::class, RelayEventEntity::class, DeviceComponentEntity::class, ComponentTelemetryEntity::class, ComponentEventEntity::class, MqttBrokerAccountEntity::class, MqttDashboardEntity::class, MqttDashboardPanelEntity::class],
+    version = 6,
     exportSchema = false
 )
 abstract class DeviceDatabase : RoomDatabase() {
@@ -171,6 +242,9 @@ abstract class DeviceDatabase : RoomDatabase() {
     abstract fun deviceComponentDao(): DeviceComponentDao
     abstract fun componentTelemetryDao(): ComponentTelemetryDao
     abstract fun componentEventDao(): ComponentEventDao
+    abstract fun mqttBrokerAccountDao(): MqttBrokerAccountDao
+    abstract fun mqttDashboardDao(): MqttDashboardDao
+    abstract fun mqttDashboardPanelDao(): MqttDashboardPanelDao
 
     companion object {
         private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -244,6 +318,18 @@ abstract class DeviceDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS mqtt_broker_accounts (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, host TEXT NOT NULL, port INTEGER NOT NULL, username TEXT NOT NULL, passwordEncrypted TEXT NOT NULL, clientId TEXT NOT NULL, tls INTEGER NOT NULL, createdAt INTEGER NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_mqtt_broker_accounts_createdAt ON mqtt_broker_accounts(createdAt)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS mqtt_dashboards (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, brokerAccountId INTEGER NOT NULL, name TEXT NOT NULL, isDefault INTEGER NOT NULL, createdAt INTEGER NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_mqtt_dashboards_brokerAccountId ON mqtt_dashboards(brokerAccountId)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS mqtt_dashboard_panels (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, dashboardId INTEGER NOT NULL, panelType TEXT NOT NULL, panelName TEXT NOT NULL, publishTopic TEXT NOT NULL, subscribeTopic TEXT NOT NULL, payloadOn TEXT NOT NULL, payloadOff TEXT NOT NULL, payloadFormat TEXT NOT NULL, configJson TEXT NOT NULL, sortOrder INTEGER NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_mqtt_dashboard_panels_dashboardId ON mqtt_dashboard_panels(dashboardId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_mqtt_dashboard_panels_dashboardId_sortOrder ON mqtt_dashboard_panels(dashboardId, sortOrder)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: DeviceDatabase? = null
 
@@ -253,7 +339,7 @@ abstract class DeviceDatabase : RoomDatabase() {
                     context.applicationContext,
                     DeviceDatabase::class.java,
                     "novia_multi_esp.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build()
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build()
 
                 INSTANCE = instance
                 instance
