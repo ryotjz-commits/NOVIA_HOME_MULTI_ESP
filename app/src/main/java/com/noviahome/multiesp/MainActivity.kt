@@ -101,6 +101,7 @@ import com.noviahome.multiesp.component.ComponentCapability
 import com.noviahome.multiesp.ui.component.ComponentRegistryPanel
 import com.noviahome.multiesp.ui.broker.BrokerAccountManagerDialog
 import com.noviahome.multiesp.ui.broker.BrokerAccountCenterPanel
+import com.noviahome.multiesp.ui.broker.BrokerWorkspaceDialog
 import com.noviahome.multiesp.ui.dashboard.DynamicPanelManagerDialog
 import com.noviahome.multiesp.ui.broker.UniversalMqttRuntimeDialog
 import com.noviahome.multiesp.protocol.UniversalMqttRuntime
@@ -357,6 +358,7 @@ fun NoviaApp() {
     val brokerDashboardDao = remember { appDatabase.mqttDashboardDao() }
     val brokerPanelDao = remember { appDatabase.mqttDashboardPanelDao() }
     val brokerAccounts by brokerAccountDao.observeAll().collectAsState(initial = emptyList())
+    val unassignedBrokerDevices by dao.observeUnassigned().collectAsState(initial = emptyList())
     val brokerDashboards by brokerDashboardDao.observeAll().collectAsState(initial = emptyList())
     val brokerPanels by brokerPanelDao.observeAll().collectAsState(initial = emptyList())
     val componentRepository = remember(appDatabase) { ComponentRepository(appDatabase) }
@@ -364,6 +366,7 @@ fun NoviaApp() {
     var brokerManagerOpen by remember { mutableStateOf(false) }
     var panelManagerOpen by remember { mutableStateOf(false) }
     var mqttRuntimeOpen by remember { mutableStateOf(false) }
+    var brokerWorkspaceOpen by remember { mutableStateOf(false) }
     var selectedBrokerAccountId by remember { mutableStateOf<Long?>(null) }
     val universalMqttRuntime = remember(mqttComponentPipeline) {
         UniversalMqttRuntime(onDecodedValues = { panels, values ->
@@ -996,7 +999,7 @@ fun NoviaApp() {
                                 connectionStates = mqttConnectionStates,
                                 onOpenAccount = { account ->
                                     selectedBrokerAccountId = account.id
-                                    mqttRuntimeOpen = true
+                                    brokerWorkspaceOpen = true
                                 },
                                 onManageAccounts = { brokerManagerOpen = true }
                             )
@@ -1161,6 +1164,7 @@ fun NoviaApp() {
                     scope.launch {
                         runCatching {
                             universalMqttRuntime.removeAccount(account.id)
+                            dao.unassignFromBroker(account.id)
                             brokerDashboards.filter { it.brokerAccountId == account.id }.forEach { brokerPanelDao.deleteForDashboard(it.id) }
                             brokerDashboardDao.deleteForAccount(account.id)
                             brokerAccountDao.delete(account.id)
@@ -1168,6 +1172,34 @@ fun NoviaApp() {
                     }
                 }
             )
+        }
+
+        if (brokerWorkspaceOpen) {
+            val workspaceAccount = brokerAccounts.firstOrNull { it.id == selectedBrokerAccountId }
+            if (workspaceAccount != null) {
+                val ownedDevices = devices.filter { it.brokerAccountId == workspaceAccount.id }
+                BrokerWorkspaceDialog(
+                    account = workspaceAccount,
+                    devices = ownedDevices,
+                    unassignedDevices = unassignedBrokerDevices,
+                    onAssign = { device ->
+                        scope.launch {
+                            dao.assignToBroker(device.id, workspaceAccount.id)
+                            Toast.makeText(context, "${device.name} ditautkan ke ${workspaceAccount.name}", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onSelectDevice = { device ->
+                        selectedDeviceId = device.id
+                        selectedSection = 1
+                        brokerWorkspaceOpen = false
+                    },
+                    onOpenMqttSettings = {
+                        brokerWorkspaceOpen = false
+                        mqttRuntimeOpen = true
+                    },
+                    onDismiss = { brokerWorkspaceOpen = false }
+                )
+            } else brokerWorkspaceOpen = false
         }
 
         if (mqttRuntimeOpen) {

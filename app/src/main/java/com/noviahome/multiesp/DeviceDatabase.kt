@@ -6,12 +6,14 @@ import androidx.room.*
 import androidx.room.migration.Migration
 import kotlinx.coroutines.flow.Flow
 
-@Entity(tableName = "esp_devices")
+@Entity(tableName = "esp_devices", indices = [Index("brokerAccountId")])
 data class EspDeviceEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
 
     val deviceId: String,
+    /** Owning Universal MQTT account; null keeps legacy/local devices unassigned. */
+    val brokerAccountId: Long? = null,
     val name: String,
     val location: String,
 
@@ -143,6 +145,18 @@ interface DeviceDao {
     @Query("SELECT * FROM esp_devices WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): EspDeviceEntity?
 
+    @Query("SELECT * FROM esp_devices WHERE brokerAccountId = :accountId ORDER BY name, id")
+    fun observeForBroker(accountId: Long): Flow<List<EspDeviceEntity>>
+
+    @Query("SELECT * FROM esp_devices WHERE brokerAccountId IS NULL ORDER BY name, id")
+    fun observeUnassigned(): Flow<List<EspDeviceEntity>>
+
+    @Query("UPDATE esp_devices SET brokerAccountId = :accountId WHERE id = :deviceId")
+    suspend fun assignToBroker(deviceId: Long, accountId: Long)
+
+    @Query("UPDATE esp_devices SET brokerAccountId = NULL WHERE brokerAccountId = :accountId")
+    suspend fun unassignFromBroker(accountId: Long)
+
     @Query("SELECT * FROM esp_devices ORDER BY id ASC LIMIT 1")
     suspend fun getFirst(): EspDeviceEntity?
 
@@ -234,7 +248,7 @@ interface MqttDashboardPanelDao {
 
 @Database(
     entities = [EspDeviceEntity::class, RelayEventEntity::class, DeviceComponentEntity::class, ComponentTelemetryEntity::class, ComponentEventEntity::class, MqttBrokerAccountEntity::class, MqttDashboardEntity::class, MqttDashboardPanelEntity::class],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class DeviceDatabase : RoomDatabase() {
@@ -332,6 +346,13 @@ abstract class DeviceDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE esp_devices ADD COLUMN brokerAccountId INTEGER")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_esp_devices_brokerAccountId ON esp_devices(brokerAccountId)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: DeviceDatabase? = null
 
@@ -341,7 +362,7 @@ abstract class DeviceDatabase : RoomDatabase() {
                     context.applicationContext,
                     DeviceDatabase::class.java,
                     "novia_multi_esp.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build()
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).build()
 
                 INSTANCE = instance
                 instance
