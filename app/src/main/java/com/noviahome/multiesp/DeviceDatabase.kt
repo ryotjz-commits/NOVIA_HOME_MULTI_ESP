@@ -94,6 +94,8 @@ interface DeviceComponentDao {
     fun observeForDevice(deviceDbId: Long): Flow<List<DeviceComponentEntity>>
     @Query("SELECT * FROM device_components WHERE deviceDbId = :deviceDbId AND componentKey = :componentKey LIMIT 1")
     suspend fun get(deviceDbId: Long, componentKey: String): DeviceComponentEntity?
+    @Query("SELECT * FROM device_components WHERE deviceDbId = :deviceDbId AND enabled = 1 ORDER BY sortOrder, id")
+    fun observeEnabledForDevice(deviceDbId: Long): Flow<List<DeviceComponentEntity>>
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(item: DeviceComponentEntity): Long
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertAll(items: List<DeviceComponentEntity>): List<Long>
     @Update suspend fun update(item: DeviceComponentEntity)
@@ -105,6 +107,8 @@ interface ComponentTelemetryDao {
     @Insert suspend fun insert(item: ComponentTelemetryEntity): Long
     @Query("SELECT * FROM component_telemetry WHERE deviceDbId = :deviceDbId AND componentKey = :componentKey ORDER BY timestamp DESC LIMIT :limit")
     fun observeRecent(deviceDbId: Long, componentKey: String, limit: Int = 100): Flow<List<ComponentTelemetryEntity>>
+    @Query("SELECT t.* FROM component_telemetry t INNER JOIN (SELECT componentKey, MAX(timestamp) AS latest FROM component_telemetry WHERE deviceDbId = :deviceDbId GROUP BY componentKey) x ON t.componentKey = x.componentKey AND t.timestamp = x.latest WHERE t.deviceDbId = :deviceDbId")
+    fun observeLatestForDevice(deviceDbId: Long): Flow<List<ComponentTelemetryEntity>>
     @Query("DELETE FROM component_telemetry WHERE timestamp < :before") suspend fun deleteBefore(before: Long)
 }
 

@@ -95,6 +95,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.noviahome.multiesp.protocol.DeviceCommunicationManager
+import com.noviahome.multiesp.ui.component.UniversalComponentRenderer
 import com.noviahome.multiesp.ui.local.LocalWebViewScreen
 import com.noviahome.multiesp.ui.monitoring.FleetMonitoringOverview
 import com.noviahome.multiesp.ui.monitoring.DeviceMonitoringPanel
@@ -553,6 +554,17 @@ fun NoviaApp() {
     val powerSnapshots = remember(devices, automationClockNow, powerRefresh) { powerEngine.snapshots(devices, automationClockNow) }
     val powerSessions = remember(powerRefresh, automationClockNow) { powerEngine.recentSessions(12) }
     val selectedDevice = devices.firstOrNull { it.id == selectedDeviceId } ?: devices.firstOrNull()
+    val componentDatabase = remember { DeviceDatabase.getDatabase(context) }
+    val componentFlow = remember(selectedDevice?.id) {
+        selectedDevice?.let { componentDatabase.deviceComponentDao().observeEnabledForDevice(it.id) }
+            ?: kotlinx.coroutines.flow.flowOf(emptyList())
+    }
+    val telemetryFlow = remember(selectedDevice?.id) {
+        selectedDevice?.let { componentDatabase.componentTelemetryDao().observeLatestForDevice(it.id) }
+            ?: kotlinx.coroutines.flow.flowOf(emptyList())
+    }
+    val registeredComponents by componentFlow.collectAsState(initial = emptyList())
+    val latestComponentTelemetry by telemetryFlow.collectAsState(initial = emptyList())
     val selectedDeviceIndex = devices.indexOfFirst { it.id == selectedDevice?.id }.coerceAtLeast(0)
     val dashboardListState = rememberLazyListState()
 
@@ -955,6 +967,20 @@ fun NoviaApp() {
                                     }
                                 }
                             )
+                        }
+                        if (registeredComponents.isNotEmpty()) {
+                            item(key = "universal-components-${selectedDevice.id}") {
+                                UniversalComponentRenderer(
+                                    components = registeredComponents,
+                                    latestTelemetry = latestComponentTelemetry,
+                                    onWrite = { componentKey, value ->
+                                        scope.launch {
+                                            communication.writeComponent(selectedDevice, componentKey, value)
+                                                .onFailure { error -> Toast.makeText(context, "Perintah komponen gagal: ${error.message}", Toast.LENGTH_LONG).show() }
+                                        }
+                                    }
+                                )
+                            }
                         }
                     } else if (selectedSection == 1) {
                         item(key = "monitoring-fleet-overview") {
