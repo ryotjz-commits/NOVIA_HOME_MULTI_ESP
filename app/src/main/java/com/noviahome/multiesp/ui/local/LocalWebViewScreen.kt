@@ -256,7 +256,7 @@ internal fun LocalWebViewScreen(
                 }
             )
 
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = loading && pageError == null,
                 enter = fadeIn(),
                 exit = fadeOut(),
