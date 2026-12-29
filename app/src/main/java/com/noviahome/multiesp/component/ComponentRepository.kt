@@ -19,6 +19,13 @@ class ComponentRepository(private val database: DeviceDatabase) {
     fun observeComponents(deviceDbId: Long): Flow<List<DeviceComponentEntity>> =
         components.observeForDevice(deviceDbId)
 
+    /** Broker-wide component stream, always scoped through device ownership. */
+    fun observeBrokerComponents(accountId: Long): Flow<List<DeviceComponentEntity>> =
+        components.observeForBroker(accountId)
+
+    suspend fun countEnabledForBroker(accountId: Long): Int =
+        components.countEnabledForBroker(accountId)
+
     suspend fun addManual(deviceDbId: Long, definition: ComponentDefinition): Result<Long> =
         register(deviceDbId, definition, ComponentRegistrationSource.MANUAL)
 

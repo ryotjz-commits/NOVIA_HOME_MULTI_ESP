@@ -27,6 +27,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.noviahome.multiesp.EspDeviceEntity
 import com.noviahome.multiesp.MqttBrokerAccountEntity
+import com.noviahome.multiesp.DeviceComponentEntity
+import com.noviahome.multiesp.component.ComponentCapability
+import com.noviahome.multiesp.component.ComponentCapabilityResolver
 
 /** Broker-scoped device workspace. Legacy devices remain unassigned until explicitly attached. */
 @Composable
@@ -34,6 +37,7 @@ fun BrokerWorkspaceDialog(
     account: MqttBrokerAccountEntity,
     devices: List<EspDeviceEntity>,
     unassignedDevices: List<EspDeviceEntity>,
+    components: List<DeviceComponentEntity>,
     onAssign: (EspDeviceEntity) -> Unit,
     onSelectDevice: (EspDeviceEntity) -> Unit,
     onOpenMqttSettings: () -> Unit,
@@ -47,7 +51,15 @@ fun BrokerWorkspaceDialog(
             LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item {
                     Text("WORKSPACE BROKER", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                    Text("${account.host}:${account.port} · ${devices.size} perangkat", style = MaterialTheme.typography.bodySmall)
+                    Text("${account.host}:${account.port} · ${devices.size} perangkat · ${components.count { it.enabled }} komponen aktif", style = MaterialTheme.typography.bodySmall)
+                    val capabilityCounts = ComponentCapability.entries.associateWith { capability ->
+                        components.count { capability in ComponentCapabilityResolver.resolve(it) }
+                    }
+                    Text(
+                        capabilityCounts.filterValues { it > 0 }.entries.joinToString("  ·  ") { "${it.key.wireName}: ${it.value}" }.ifBlank { "Belum ada komponen terdaftar" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     FilledTonalButton(onClick = onOpenMqttSettings, modifier = Modifier.padding(top = 8.dp)) {
                         Icon(Icons.Default.Cloud, contentDescription = null)
                         Text("Koneksi & konfigurasi MQTT", modifier = Modifier.padding(start = 6.dp))
@@ -62,7 +74,9 @@ fun BrokerWorkspaceDialog(
                             Icon(Icons.Default.Devices, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                                 Text(device.name, style = MaterialTheme.typography.titleSmall)
+                                val deviceComponents = components.filter { it.deviceDbId == device.id && it.enabled }
                                 Text("${device.deviceId} · ${device.location}", style = MaterialTheme.typography.bodySmall)
+                                Text("${deviceComponents.size} komponen aktif", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Text("Buka", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
                         }

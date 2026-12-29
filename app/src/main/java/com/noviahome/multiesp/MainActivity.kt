@@ -625,6 +625,11 @@ fun NoviaApp() {
     }
     val registeredComponents by componentFlow.collectAsState(initial = emptyList())
     val latestComponentTelemetry by telemetryFlow.collectAsState(initial = emptyList())
+    val brokerComponentFlow = remember(selectedBrokerAccountId) {
+        selectedBrokerAccountId?.let { componentDatabase.deviceComponentDao().observeForBroker(it) }
+            ?: kotlinx.coroutines.flow.flowOf(emptyList())
+    }
+    val brokerWorkspaceComponents by brokerComponentFlow.collectAsState(initial = emptyList())
     val selectedDeviceIndex = devices.indexOfFirst { it.id == selectedDevice?.id }.coerceAtLeast(0)
     val dashboardListState = rememberLazyListState()
 
@@ -1182,6 +1187,7 @@ fun NoviaApp() {
                     account = workspaceAccount,
                     devices = ownedDevices,
                     unassignedDevices = unassignedBrokerDevices,
+                    components = brokerWorkspaceComponents,
                     onAssign = { device ->
                         scope.launch {
                             dao.assignToBroker(device.id, workspaceAccount.id)
