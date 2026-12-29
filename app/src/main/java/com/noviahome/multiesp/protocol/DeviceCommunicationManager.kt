@@ -123,6 +123,23 @@ class DeviceCommunicationManager {
             else localFallback.readAutomation(localAddress, channelIndex).recoverCatching { throw cloud.exceptionOrNull() ?: it }
         }
 
+    /** Optional universal path; legacy relay/timer/schedule methods above remain untouched. */
+    suspend fun discoverComponents(device: EspDeviceEntity): Result<ComponentCapabilitySnapshot> =
+        readLock(device.id).withLock {
+            runCatching { (adapterFor(device) as MqttBrokerAdapter).discoverComponents().getOrThrow() }
+        }
+
+    suspend fun writeComponent(device: EspDeviceEntity, componentKey: String, value: Any): Result<Unit> =
+        commandLock(device.id).withLock {
+            runCatching { (adapterFor(device) as MqttBrokerAdapter).writeComponent(componentKey, value).getOrThrow() }
+        }
+
+    fun componentValueUpdates(deviceId: Long): kotlinx.coroutines.flow.SharedFlow<ComponentValueUpdate>? =
+        (sessions[deviceId]?.adapter as? MqttBrokerAdapter)?.componentValues
+
+    fun componentTelemetryUpdates(deviceId: Long): kotlinx.coroutines.flow.SharedFlow<ComponentTelemetryUpdate>? =
+        (sessions[deviceId]?.adapter as? MqttBrokerAdapter)?.componentTelemetry
+
     private suspend fun adapterFor(device: EspDeviceEntity): ProtocolAdapter = sessionLock(device.id).withLock {
         val current = sessions[device.id]
         if (current != null && current.device == device) return@withLock current.adapter

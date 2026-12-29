@@ -3,6 +3,9 @@ package com.noviahome.multiesp.protocol
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import org.eclipse.paho.client.mqttv3.*
 import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence
 import org.json.JSONObject
@@ -18,6 +21,11 @@ class MqttBrokerAdapter(private val config: DeviceConnectionConfig) : ProtocolAd
     private val automationState = ConcurrentHashMap<Int, JSONObject>()
     private val timerTargets = ConcurrentHashMap<Int, Boolean>()
     private val pendingAcks = ConcurrentHashMap<String, CompletableFuture<JSONObject>>()
+    private val _componentValues = MutableSharedFlow<ComponentValueUpdate>(extraBufferCapacity = 128)
+    private val _componentTelemetry = MutableSharedFlow<ComponentTelemetryUpdate>(extraBufferCapacity = 256)
+    val componentValues: SharedFlow<ComponentValueUpdate> = _componentValues.asSharedFlow()
+    val componentTelemetry: SharedFlow<ComponentTelemetryUpdate> = _componentTelemetry.asSharedFlow()
+    @Volatile private var capabilitySnapshot: ComponentCapabilitySnapshot? = null
     @Volatile private var online = false
     private val base = config.mqttTopicPrefix.trim().trimEnd('/').ifBlank { "novia/${config.deviceId}" }
     private val commandTopic get() = "$base/cmd"
@@ -157,6 +165,34 @@ class MqttBrokerAdapter(private val config: DeviceConnectionConfig) : ProtocolAd
         }
     }
 
+    /** Request the optional universal capability document. Firmware must publish it on state/capabilities. */
+    suspend fun discoverComponents(): Result<ComponentCapabilitySnapshot> = withContext(Dispatchers.IO) {
+        runCatching {
+            command("component", JSONObject().put("action", "discover"))
+            // The firmware publishes retained capabilities asynchronously after the request/ACK.
+            val deadline = System.currentTimeMillis() + 5_000L
+            while (capabilitySnapshot == null && System.currentTimeMillis() < deadline) delay(100)
+            capabilitySnapshot ?: error("Perangkat belum mengirim state/capabilities; firmware universal discovery belum tersedia")
+        }
+    }
+
+    /** Send a typed value to a writable universal component. */
+    suspend fun writeComponent(componentKey: String, value: Any): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(componentKey.isNotBlank() && componentKey.length <= 96) { "ID komponen tidak valid" }
+            val capability = capabilitySnapshot?.components?.firstOrNull { it.componentKey == componentKey }
+                ?: error("Komponen '$componentKey' belum ditemukan melalui capability discovery")
+            require(capability.enabled && capability.writable) { "Komponen '$componentKey' tidak dapat dikontrol" }
+            if (value is Number) {
+                capability.minValue?.let { require(value.toDouble() >= it) { "Nilai di bawah batas minimum" } }
+                capability.maxValue?.let { require(value.toDouble() <= it) { "Nilai melebihi batas maksimum" } }
+            }
+            command("component", JSONObject().put("action", "set").put("componentId", componentKey).put("value", value))
+        }
+    }
+
+    fun latestCapabilities(): ComponentCapabilitySnapshot? = capabilitySnapshot
+
     /** True only when broker transport is up and retained firmware status says the ESP32 is online. */
     fun isDeviceOnlineNow(): Boolean = client?.isConnected == true && online
 
@@ -205,13 +241,26 @@ class MqttBrokerAdapter(private val config: DeviceConnectionConfig) : ProtocolAd
                     }
                 }
                 topic == "$base/state/status" -> online = json.optBoolean("online", false)
+                topic == "$base/state/capabilities" -> {
+                    capabilitySnapshot = UniversalMqttPayloads.parseCapabilities(json)
+                }
+                topic == "$base/state/components" -> {
+                    UniversalMqttPayloads.parseComponentValues(json).forEach { _componentValues.tryEmit(it) }
+                }
+                topic == "$base/state/telemetry" -> {
+                    UniversalMqttPayloads.parseTelemetry(json).forEach { _componentTelemetry.tryEmit(it) }
+                }
             }
         }
     }
 
     override fun connectionLost(cause: Throwable?) { online = false }
     override fun connectComplete(reconnect: Boolean, serverURI: String?) {
-        if (reconnect) runCatching { client?.subscribe("$base/state/#", 0) }
+        if (reconnect) runCatching {
+            client?.subscribe("$base/state/#", 0)
+            capabilitySnapshot = null
+            client?.publish("$commandTopic/component", MqttMessage(JSONObject().put("action", "discover").put("requestId", UUID.randomUUID().toString()).toString().toByteArray()).apply { qos = 0; isRetained = false })
+        }
     }
     override fun deliveryComplete(token: IMqttDeliveryToken?) = Unit
     override suspend fun disconnect() = withContext(Dispatchers.IO) {
