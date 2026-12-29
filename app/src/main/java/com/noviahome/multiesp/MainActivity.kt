@@ -99,6 +99,8 @@ import com.noviahome.multiesp.ui.component.UniversalComponentRenderer
 import com.noviahome.multiesp.ui.component.ComponentRegistryPanel
 import com.noviahome.multiesp.ui.broker.BrokerAccountManagerDialog
 import com.noviahome.multiesp.ui.dashboard.DynamicPanelManagerDialog
+import com.noviahome.multiesp.ui.broker.UniversalMqttRuntimeDialog
+import com.noviahome.multiesp.protocol.UniversalMqttRuntime
 import com.noviahome.multiesp.component.ComponentRepository
 import com.noviahome.multiesp.component.ComponentDefinition
 import com.noviahome.multiesp.DeviceComponentEntity
@@ -354,6 +356,8 @@ fun NoviaApp() {
     val brokerPanels by brokerPanelDao.observeAll().collectAsState(initial = emptyList())
     var brokerManagerOpen by remember { mutableStateOf(false) }
     var panelManagerOpen by remember { mutableStateOf(false) }
+    var mqttRuntimeOpen by remember { mutableStateOf(false) }
+    val universalMqttRuntime = remember { UniversalMqttRuntime() }
     val recentEvents by eventDao.observeRecent().collectAsState(initial = emptyList())
     var showHistory by remember { mutableStateOf(false) }
     val localPrefs = remember { context.getSharedPreferences("local_webview", android.content.Context.MODE_PRIVATE) }
@@ -677,6 +681,13 @@ fun NoviaApp() {
                                 label = { Text("Dynamic Dashboard & Panels", fontWeight = FontWeight.SemiBold) },
                                 selected = panelManagerOpen,
                                 onClick = { scope.launch { drawerState.close() }; panelManagerOpen = true },
+                                modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                            )
+                            NavigationDrawerItem(
+                                icon = { Icon(Icons.Default.Cloud, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                                label = { Text("Universal MQTT Runtime", fontWeight = FontWeight.SemiBold) },
+                                selected = mqttRuntimeOpen,
+                                onClick = { scope.launch { drawerState.close() }; mqttRuntimeOpen = true },
                                 modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                             )
                             NavigationDrawerItem(
@@ -1203,6 +1214,16 @@ fun NoviaApp() {
                         }.onFailure { Toast.makeText(context, "Gagal menghapus akun broker", Toast.LENGTH_LONG).show() }
                     }
                 }
+            )
+        }
+
+        if (mqttRuntimeOpen) {
+            UniversalMqttRuntimeDialog(
+                accounts = brokerAccounts,
+                dashboards = brokerDashboards,
+                panels = brokerPanels,
+                runtime = universalMqttRuntime,
+                onDismiss = { mqttRuntimeOpen = false }
             )
         }
 

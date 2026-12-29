@@ -1,0 +1,108 @@
+package com.noviahome.multiesp.ui.broker
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.noviahome.multiesp.MqttBrokerAccountEntity
+import com.noviahome.multiesp.MqttDashboardEntity
+import com.noviahome.multiesp.MqttDashboardPanelEntity
+import com.noviahome.multiesp.protocol.UniversalMqttRuntime
+import kotlinx.coroutines.launch
+
+@Composable
+fun UniversalMqttRuntimeDialog(
+    accounts: List<MqttBrokerAccountEntity>,
+    dashboards: List<MqttDashboardEntity>,
+    panels: List<MqttDashboardPanelEntity>,
+    runtime: UniversalMqttRuntime,
+    onDismiss: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val connections by runtime.connectionStates.collectAsState()
+    val messages by runtime.messages.collectAsState()
+    var dashboardId by remember(dashboards) { mutableLongStateOf(dashboards.firstOrNull()?.id ?: 0L) }
+    var busy by remember { mutableStateOf(false) }
+    var feedback by remember { mutableStateOf<String?>(null) }
+    val dashboard = dashboards.firstOrNull { it.id == dashboardId }
+    val account = accounts.firstOrNull { it.id == dashboard?.brokerAccountId }
+    val dashboardPanels = panels.filter { it.dashboardId == dashboardId }
+    fun topicMatches(filter: String, topic: String): Boolean {
+        val f = filter.split('/')
+        val t = topic.split('/')
+        var i = 0
+        while (i < f.size) {
+            if (f[i] == "#") return i == f.lastIndex
+            if (i >= t.size || (f[i] != "+" && f[i] != t[i])) return false
+            i++
+        }
+        return i == t.size
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Universal MQTT Runtime") },
+        text = {
+            Column(Modifier.heightIn(max = 620.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Pilih dashboard untuk menghubungkan broker dan menguji publish/subscribe panel.", style = MaterialTheme.typography.bodySmall)
+                dashboards.forEach { item ->
+                    FilterChip(selected = dashboardId == item.id, onClick = { dashboardId = item.id }, label = {
+                        Text("${item.name} · ${accounts.firstOrNull { a -> a.id == item.brokerAccountId }?.name ?: "Broker"}")
+                    })
+                }
+                if (account != null) {
+                    val state = connections[account.id] ?: "BELUM TERHUBUNG"
+                    Text("Broker: ${account.name}", style = MaterialTheme.typography.titleSmall)
+                    Text("Status: $state", color = if (state == "CONNECTED") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(enabled = !busy, onClick = {
+                            scope.launch {
+                                busy = true
+                                runtime.connect(account, dashboardPanels).onSuccess { feedback = "Broker terhubung; topic subscribe panel telah didaftarkan." }
+                                    .onFailure { feedback = "Gagal terhubung: ${it.message}" }
+                                busy = false
+                            }
+                        }) { Text(if (busy) "Menghubungkan…" else "Connect") }
+                        OutlinedButton(onClick = { scope.launch { runtime.disconnect(account.id); feedback = "Broker diputus." } }) { Text("Disconnect") }
+                    }
+                } else Text("Belum ada akun broker untuk dashboard ini.")
+                feedback?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
+                HorizontalDivider()
+                Text("Panel Dashboard", style = MaterialTheme.typography.titleSmall)
+                dashboardPanels.forEach { panel ->
+                    val latest = messages.lastOrNull { it.accountId == account?.id && topicMatches(panel.subscribeTopic, it.topic) }
+                    Card {
+                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(panel.panelName, style = MaterialTheme.typography.titleSmall)
+                            Text(panel.panelType, style = MaterialTheme.typography.labelSmall)
+                            if (panel.subscribeTopic.isNotBlank()) {
+                                Text("RX: ${latest?.payload ?: "Menunggu data dari ${panel.subscribeTopic}"}", style = MaterialTheme.typography.bodySmall)
+                            }
+                            if (panel.publishTopic.isNotBlank()) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (panel.panelType in listOf("SWITCH", "BUTTON")) {
+                                        Button(enabled = account != null, onClick = {
+                                            scope.launch { runtime.publish(account!!.id, panel.publishTopic, panel.payloadOn).onFailure { feedback = "Publish gagal: ${it.message}" }.onSuccess { feedback = "Payload ON terkirim." } }
+                                        }) { Text("ON / Kirim") }
+                                        if (panel.panelType == "SWITCH") OutlinedButton(enabled = account != null, onClick = {
+                                            scope.launch { runtime.publish(account!!.id, panel.publishTopic, panel.payloadOff).onFailure { feedback = "Publish gagal: ${it.message}" }.onSuccess { feedback = "Payload OFF terkirim." } }
+                                        }) { Text("OFF") }
+                                    } else {
+                                        OutlinedButton(enabled = account != null, onClick = {
+                                            scope.launch { runtime.publish(account!!.id, panel.publishTopic, panel.payloadOn).onFailure { feedback = "Publish gagal: ${it.message}" }.onSuccess { feedback = "Payload terkirim." } }
+                                        }) { Text("Kirim Value") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (dashboardPanels.isEmpty()) Text("Belum ada panel pada dashboard ini.")
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Selesai") } }
+    )
+}
