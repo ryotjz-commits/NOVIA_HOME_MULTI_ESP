@@ -98,6 +98,7 @@ import com.noviahome.multiesp.protocol.DeviceCommunicationManager
 import com.noviahome.multiesp.ui.component.UniversalComponentRenderer
 import com.noviahome.multiesp.ui.component.ComponentRegistryPanel
 import com.noviahome.multiesp.ui.broker.BrokerAccountManagerDialog
+import com.noviahome.multiesp.ui.dashboard.DynamicPanelManagerDialog
 import com.noviahome.multiesp.component.ComponentRepository
 import com.noviahome.multiesp.component.ComponentDefinition
 import com.noviahome.multiesp.DeviceComponentEntity
@@ -350,7 +351,9 @@ fun NoviaApp() {
     val brokerPanelDao = remember { appDatabase.mqttDashboardPanelDao() }
     val brokerAccounts by brokerAccountDao.observeAll().collectAsState(initial = emptyList())
     val brokerDashboards by brokerDashboardDao.observeAll().collectAsState(initial = emptyList())
+    val brokerPanels by brokerPanelDao.observeAll().collectAsState(initial = emptyList())
     var brokerManagerOpen by remember { mutableStateOf(false) }
+    var panelManagerOpen by remember { mutableStateOf(false) }
     val recentEvents by eventDao.observeRecent().collectAsState(initial = emptyList())
     var showHistory by remember { mutableStateOf(false) }
     val localPrefs = remember { context.getSharedPreferences("local_webview", android.content.Context.MODE_PRIVATE) }
@@ -667,6 +670,13 @@ fun NoviaApp() {
                                 label = { Text("MQTT Broker & Dashboard", fontWeight = FontWeight.SemiBold) },
                                 selected = brokerManagerOpen,
                                 onClick = { scope.launch { drawerState.close() }; brokerManagerOpen = true },
+                                modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                            )
+                            NavigationDrawerItem(
+                                icon = { Icon(Icons.Default.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                                label = { Text("Dynamic Dashboard & Panels", fontWeight = FontWeight.SemiBold) },
+                                selected = panelManagerOpen,
+                                onClick = { scope.launch { drawerState.close() }; panelManagerOpen = true },
                                 modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                             )
                             NavigationDrawerItem(
@@ -1191,6 +1201,28 @@ fun NoviaApp() {
                             brokerDashboardDao.deleteForAccount(account.id)
                             brokerAccountDao.delete(account.id)
                         }.onFailure { Toast.makeText(context, "Gagal menghapus akun broker", Toast.LENGTH_LONG).show() }
+                    }
+                }
+            )
+        }
+
+        if (panelManagerOpen) {
+            DynamicPanelManagerDialog(
+                accounts = brokerAccounts,
+                dashboards = brokerDashboards,
+                panels = brokerPanels,
+                onDismiss = { panelManagerOpen = false },
+                onSave = { panel ->
+                    scope.launch {
+                        runCatching {
+                            if (panel.id == 0L) brokerPanelDao.insert(panel) else brokerPanelDao.update(panel.copy(updatedAt = System.currentTimeMillis()))
+                        }.onFailure { Toast.makeText(context, "Gagal menyimpan panel: ${it.message}", Toast.LENGTH_LONG).show() }
+                    }
+                },
+                onDelete = { panel ->
+                    scope.launch {
+                        runCatching { brokerPanelDao.delete(panel.id) }
+                            .onFailure { Toast.makeText(context, "Gagal menghapus panel", Toast.LENGTH_LONG).show() }
                     }
                 }
             )

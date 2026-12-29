@@ -224,6 +224,8 @@ interface MqttDashboardDao {
 interface MqttDashboardPanelDao {
     @Query("SELECT * FROM mqtt_dashboard_panels WHERE dashboardId = :dashboardId ORDER BY sortOrder, id")
     fun observeForDashboard(dashboardId: Long): Flow<List<MqttDashboardPanelEntity>>
+    @Query("SELECT * FROM mqtt_dashboard_panels ORDER BY dashboardId, sortOrder, id")
+    fun observeAll(): Flow<List<MqttDashboardPanelEntity>>
     @Insert suspend fun insert(item: MqttDashboardPanelEntity): Long
     @Update suspend fun update(item: MqttDashboardPanelEntity)
     @Query("DELETE FROM mqtt_dashboard_panels WHERE id = :id") suspend fun delete(id: Long)
