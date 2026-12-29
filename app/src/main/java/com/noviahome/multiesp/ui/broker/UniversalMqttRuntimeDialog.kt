@@ -19,13 +19,14 @@ fun UniversalMqttRuntimeDialog(
     dashboards: List<MqttDashboardEntity>,
     panels: List<MqttDashboardPanelEntity>,
     runtime: UniversalMqttRuntime,
+    initialAccountId: Long? = null,
     onDismiss: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val connections by runtime.connectionStates.collectAsState()
     val messages by runtime.messages.collectAsState()
     val decodedValues by runtime.decodedValues.collectAsState()
-    var dashboardId by remember(dashboards) { mutableLongStateOf(dashboards.firstOrNull()?.id ?: 0L) }
+    var dashboardId by remember(dashboards, initialAccountId) { mutableLongStateOf(dashboards.firstOrNull { it.brokerAccountId == initialAccountId }?.id ?: dashboards.firstOrNull()?.id ?: 0L) }
     var busy by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<String?>(null) }
     val dashboard = dashboards.firstOrNull { it.id == dashboardId }
@@ -51,10 +52,10 @@ fun UniversalMqttRuntimeDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Universal MQTT Runtime") },
+        title = { Text(account?.let { "Workspace · ${it.name}" } ?: "Workspace MQTT") },
         text = {
             Column(Modifier.heightIn(max = 620.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Pilih dashboard untuk menghubungkan broker dan menguji publish/subscribe panel.", style = MaterialTheme.typography.bodySmall)
+                Text("Kelola koneksi akun, dashboard, binding topic, dan lalu lintas MQTT pada workspace broker ini.", style = MaterialTheme.typography.bodySmall)
                 dashboards.forEach { item ->
                     FilterChip(selected = dashboardId == item.id, onClick = { dashboardId = item.id }, label = {
                         Text("${item.name} · ${accounts.firstOrNull { a -> a.id == item.brokerAccountId }?.name ?: "Broker"}")

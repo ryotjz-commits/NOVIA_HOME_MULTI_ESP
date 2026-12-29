@@ -112,6 +112,8 @@ class ComponentRepository(private val database: DeviceDatabase) {
             deviceDbId = deviceDbId, componentKey = componentKey, componentType = type.wireName,
             name = name, unit = unit, writable = writable, enabled = enabled,
             minValue = minValue, maxValue = maxValue, channelIndex = channelIndex,
-            registrationSource = source.wireName, configJson = configJson, sortOrder = sortOrder
+            registrationSource = source.wireName,
+            configJson = capabilities?.let { ComponentCapabilityResolver.withCapabilities(configJson, it) } ?: configJson,
+            sortOrder = sortOrder
         )
 }

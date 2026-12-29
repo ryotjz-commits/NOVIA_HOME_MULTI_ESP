@@ -12,6 +12,8 @@ enum class ComponentType(val wireName: String, val defaultUnit: String, val writ
     CURRENT("CURRENT", "A", false),
     POWER("POWER", "W", false),
     ENERGY("ENERGY", "kWh", false),
+    SCHEDULE("SCHEDULE", "", true),
+    TIMER("TIMER", "s", true),
     CUSTOM("CUSTOM", "", false);
 
     companion object {

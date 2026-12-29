@@ -11,7 +11,9 @@ data class ComponentDefinition(
     val maxValue: Double? = null,
     val channelIndex: Int? = null,
     val configJson: String = "{}",
-    val sortOrder: Int = 0
+    val sortOrder: Int = 0,
+    /** null = infer from type; non-null = explicit capability selection. */
+    val capabilities: Set<ComponentCapability>? = null
 ) {
     fun validate(): String? = when {
         componentKey.isBlank() -> "ID komponen tidak boleh kosong"

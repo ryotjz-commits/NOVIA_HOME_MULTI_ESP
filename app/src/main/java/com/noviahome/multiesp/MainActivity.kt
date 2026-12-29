@@ -96,8 +96,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.noviahome.multiesp.protocol.DeviceCommunicationManager
 import com.noviahome.multiesp.ui.component.UniversalComponentRenderer
+import com.noviahome.multiesp.ui.component.ComponentCapabilityPanel
+import com.noviahome.multiesp.component.ComponentCapability
 import com.noviahome.multiesp.ui.component.ComponentRegistryPanel
 import com.noviahome.multiesp.ui.broker.BrokerAccountManagerDialog
+import com.noviahome.multiesp.ui.broker.BrokerAccountCenterPanel
 import com.noviahome.multiesp.ui.dashboard.DynamicPanelManagerDialog
 import com.noviahome.multiesp.ui.broker.UniversalMqttRuntimeDialog
 import com.noviahome.multiesp.protocol.UniversalMqttRuntime
@@ -361,11 +364,13 @@ fun NoviaApp() {
     var brokerManagerOpen by remember { mutableStateOf(false) }
     var panelManagerOpen by remember { mutableStateOf(false) }
     var mqttRuntimeOpen by remember { mutableStateOf(false) }
+    var selectedBrokerAccountId by remember { mutableStateOf<Long?>(null) }
     val universalMqttRuntime = remember(mqttComponentPipeline) {
         UniversalMqttRuntime(onDecodedValues = { panels, values ->
             mqttComponentPipeline.process(panels, values)
         })
     }
+    val mqttConnectionStates by universalMqttRuntime.connectionStates.collectAsState()
     val mqttCommandDispatcher = remember(universalMqttRuntime) {
         UniversalMqttCommandDispatcher(universalMqttRuntime)
     }
@@ -753,7 +758,7 @@ fun NoviaApp() {
                                 )
                             }
                             HorizontalDivider(modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                            if (devices.isNotEmpty()) {
+                            if (devices.isNotEmpty() && selectedSection != 0) {
                                 Text(
                                     "PERANGKAT TERDAFTAR",
                                     modifier = Modifier.padding(start = 28.dp, top = 4.dp, bottom = 8.dp),
@@ -906,7 +911,7 @@ fun NoviaApp() {
                         windowInsets = NavigationBarDefaults.windowInsets
                     ) {
                         val destinations = listOf(
-                            Triple("Home", Icons.Default.PowerSettingsNew, 0),
+                            Triple("Home", Icons.Default.Home, 0),
                             Triple("Monitor", Icons.Default.ShowChart, 1),
                             Triple("Jadwal", Icons.Default.CalendarMonth, 2),
                             Triple("Timer", Icons.Default.Timer, 3),
@@ -945,7 +950,7 @@ fun NoviaApp() {
                     .fillMaxSize()
                     .padding(padding)
             ) {
-                if (devices.isNotEmpty()) {
+                if (devices.isNotEmpty() && selectedSection != 0) {
                     ScrollableTabRow(
                         selectedTabIndex = selectedDeviceIndex,
                         edgePadding = 16.dp,
@@ -982,7 +987,21 @@ fun NoviaApp() {
                     verticalArrangement = Arrangement.spacedBy(themeConfig.spacing.dp)
                 ) {
 
-                    if (selectedDevice == null) {
+                    if (selectedSection == 0) {
+                        item(key = "broker-account-center") {
+                            BrokerAccountCenterPanel(
+                                accounts = brokerAccounts,
+                                dashboards = brokerDashboards,
+                                panels = brokerPanels,
+                                connectionStates = mqttConnectionStates,
+                                onOpenAccount = { account ->
+                                    selectedBrokerAccountId = account.id
+                                    mqttRuntimeOpen = true
+                                },
+                                onManageAccounts = { brokerManagerOpen = true }
+                            )
+                        }
+                    } else if (selectedDevice == null) {
                         item(key = "empty-device-state") {
                             EmptyDeviceState(
                                 onAddClick = {
@@ -993,174 +1012,62 @@ fun NoviaApp() {
                                 }
                             )
                         }
-                    } else if (selectedSection == 0) {
-                        item(key = "home-overview-${selectedDevice.id}") {
-                            DashboardSummaryHeader(
-                                modifier = Modifier.fillMaxWidth(),
-                                totalDevices = devices.size,
-                                onlineDevices = onlineDevices,
-                                activeRelays = activeRelays,
-                                totalRelays = totalRelays
-                            )
-                        }
-                        item(key = "simple-switches-${selectedDevice.id}") {
-                            PremiumRelayDashboard(
-                                device = selectedDevice,
-                                relayStates = relayStates,
-                                relayBusy = relayBusy,
-                                online = deviceConnectivity[selectedDevice.id],
-                                cloudUnavailable = deviceCloudUnavailable[selectedDevice.id] == true,
-                                onEdit = {
-                                    editingDevice = selectedDevice
-                                    editorOpen = true
-                                },
-                                onDelete = {
-                                    devicePendingDelete = selectedDevice
-                                },
-                                onRelayToggle = { relayIndex, newValue ->
-                                    val device = selectedDevice
-                                    val stateKey = "${device.id}:$relayIndex"
-                                    if (relayBusy[stateKey] != true) scope.launch {
-                                        relayBusy[stateKey] = true
-                                        val previousState = relayStates[stateKey]
-                                        pendingRelayStates[stateKey] = newValue to (SystemClock.elapsedRealtime() + 8_000L)
-                                        relayStates[stateKey] = newValue
-                                        communication.setRelay(device, relayIndex, newValue, localIp)
-                                            .onSuccess {
-                                                val relayName = device.relayNames.split(',').getOrNull(relayIndex)?.trim().orEmpty().ifBlank { "Relay ${relayIndex + 1}" }
-                                                eventDao.insert(RelayEventEntity(deviceId = device.id, deviceName = device.name, relayIndex = relayIndex, relayName = relayName, eventType = "COMMAND", detail = if (newValue) "ON diminta" else "OFF diminta"))
-                                                Toast.makeText(context, "${device.name}: perintah terkirim", Toast.LENGTH_SHORT).show()
-                                            }
-                                            .onFailure {
-                                                pendingRelayStates.remove(stateKey)
-                                                if (previousState == null) relayStates.remove(stateKey) else relayStates[stateKey] = previousState
-                                                Toast.makeText(context, "Gagal mengirim: ${it.message}", Toast.LENGTH_LONG).show()
-                                            }
-                                        relayBusy[stateKey] = false
-                                    }
-                                }
-                            )
-                        }
-                        item(key = "component-registry-actions-${selectedDevice.id}") {
-                            ComponentRegistryPanel(
-                                components = registeredComponents,
-                                busy = componentManagerBusy,
-                                onSave = { existing: DeviceComponentEntity?, definition: ComponentDefinition ->
-                                    scope.launch {
-                                        componentManagerBusy = true
-                                        componentRepository.saveManual(selectedDevice.id, existing, definition)
-                                            .onSuccess { Toast.makeText(context, "Komponen ${definition.name} disimpan", Toast.LENGTH_SHORT).show() }
-                                            .onFailure { error -> Toast.makeText(context, "Gagal menyimpan komponen: ${error.message}", Toast.LENGTH_LONG).show() }
-                                        componentManagerBusy = false
-                                    }
-                                },
-                                onDelete = { component ->
-                                    scope.launch {
-                                        componentManagerBusy = true
-                                        componentRepository.deleteManual(selectedDevice.id, component.componentKey)
-                                            .onSuccess { Toast.makeText(context, "Komponen ${component.name} dihapus", Toast.LENGTH_SHORT).show() }
-                                            .onFailure { error -> Toast.makeText(context, "Gagal menghapus: ${error.message}", Toast.LENGTH_LONG).show() }
-                                        componentManagerBusy = false
-                                    }
-                                }
-                            )
-                        }
-                        if (registeredComponents.isNotEmpty()) {
-                            item(key = "universal-components-${selectedDevice.id}") {
-                                UniversalComponentRenderer(
+                    } else if (selectedSection in 1..4) {
+                        if (selectedSection == 1) {
+                            item(key = "component-registry-actions-${selectedDevice.id}") {
+                                ComponentRegistryPanel(
                                     components = registeredComponents,
-                                    latestTelemetry = latestComponentTelemetry,
-                                    onWrite = { componentKey, value ->
-                                        val component = registeredComponents.firstOrNull { it.componentKey == componentKey }
-                                        if (component == null) {
-                                            Toast.makeText(context, "Komponen tidak ditemukan di Registry", Toast.LENGTH_LONG).show()
-                                        } else scope.launch {
-                                            val mqttDispatch = mqttCommandDispatcher.dispatch(
-                                                component = component,
-                                                value = value,
-                                                dashboards = brokerDashboards,
-                                                panels = brokerPanels
-                                            )
-                                            mqttDispatch.onFailure { error ->
-                                                Toast.makeText(context, "Perintah MQTT gagal: ${error.message}", Toast.LENGTH_LONG).show()
-                                            }.onSuccess { result ->
-                                                if (!result.handled) {
-                                                    communication.writeComponent(selectedDevice, component, value)
-                                                        .onFailure { error -> Toast.makeText(context, "Perintah komponen gagal: ${error.message}", Toast.LENGTH_LONG).show() }
-                                                } else if (result.acknowledgement == "NOT_CONFIGURED") {
-                                                    Toast.makeText(context, "Perintah MQTT terkirim; acknowledgement perangkat belum dikonfigurasi.", Toast.LENGTH_SHORT).show()
-                                                } else {
-                                                    Toast.makeText(context, "Perangkat mengonfirmasi perintah.", Toast.LENGTH_SHORT).show()
-                                                }
-                                            }
+                                    busy = componentManagerBusy,
+                                    onSave = { existing: DeviceComponentEntity?, definition: ComponentDefinition ->
+                                        scope.launch {
+                                            componentManagerBusy = true
+                                            componentRepository.saveManual(selectedDevice.id, existing, definition)
+                                                .onSuccess { Toast.makeText(context, "Komponen ${definition.name} disimpan", Toast.LENGTH_SHORT).show() }
+                                                .onFailure { error -> Toast.makeText(context, "Gagal menyimpan komponen: ${error.message}", Toast.LENGTH_LONG).show() }
+                                            componentManagerBusy = false
+                                        }
+                                    },
+                                    onDelete = { component ->
+                                        scope.launch {
+                                            componentManagerBusy = true
+                                            componentRepository.deleteManual(selectedDevice.id, component.componentKey)
+                                                .onSuccess { Toast.makeText(context, "Komponen ${component.name} dihapus", Toast.LENGTH_SHORT).show() }
+                                                .onFailure { error -> Toast.makeText(context, "Gagal menghapus: ${error.message}", Toast.LENGTH_LONG).show() }
+                                            componentManagerBusy = false
                                         }
                                     }
                                 )
                             }
                         }
-                    } else if (selectedSection == 1) {
-                        item(key = "monitoring-fleet-overview") {
-                            FleetMonitoringOverview(
-                                devices = devices,
-                                connectivity = deviceConnectivity,
-                                lastPoll = deviceLastStatusCheck,
-                                cloudUnavailable = deviceCloudUnavailable,
-                                lastOnline = deviceLastOnline,
-                                relayStates = relayStates,
-                                recentEvents = recentEvents
-                            )
+                        val capability = when (selectedSection) {
+                            1 -> ComponentCapability.MONITOR
+                            2 -> ComponentCapability.SCHEDULE
+                            3 -> ComponentCapability.TIMER
+                            else -> ComponentCapability.ENERGY
                         }
-                        item(key = "monitoring-${selectedDevice.id}") {
-                            DeviceMonitoringPanel(
-                                device = selectedDevice,
-                                online = deviceConnectivity[selectedDevice.id],
-                                cloudUnavailable = deviceCloudUnavailable[selectedDevice.id] == true,
-                                lastPollMillis = deviceLastStatusCheck[selectedDevice.id],
-                                lastOnlineMillis = deviceLastOnline[selectedDevice.id],
-                                relayCount = selectedDevice.relayCount,
-                                knownRelayCount = (0 until selectedDevice.relayCount).count { relayStates.containsKey("${selectedDevice.id}:$it") },
-                                timerDeadlines = timerDeadlines,
-                                timerTargets = timerTargets,
-                                scheduleOnTimes = scheduleOnTimes,
-                                scheduleOffTimes = scheduleOffTimes,
-                                scheduleEnabled = scheduleEnabled,
-                                clockNow = automationClockNow
-                            )
-                        }
-                    } else if (selectedSection == 4) {
-                        item(key = "power-monitor") {
-                            PowerMonitorPanel(
-                                devices = devices,
-                                snapshots = powerSnapshots,
-                                sessions = powerSessions,
-                                tariff = powerEngine.tariff(),
-                                onSetWatt = { deviceId, relayIndex, watt ->
-                                    powerEngine.setWatt(
-                                        deviceId,
-                                        relayIndex,
-                                        powerSnapshots.firstOrNull { it.deviceId == deviceId && it.relayIndex == relayIndex }?.relayName ?: "Relay ${relayIndex + 1}",
-                                        watt
-                                    )
-                                    powerRefresh++
-                                },
-                                onReset = {
-                                    powerEngine.resetAll(devices)
-                                    powerRefresh++
+                        item(key = "component-view-${selectedDevice.id}-${capability.wireName}") {
+                            ComponentCapabilityPanel(
+                                capability = capability,
+                                components = registeredComponents,
+                                latestTelemetry = latestComponentTelemetry,
+                                onWrite = { componentKey, value ->
+                                    val component = registeredComponents.firstOrNull { it.componentKey == componentKey }
+                                    if (component == null) {
+                                        Toast.makeText(context, "Komponen tidak ditemukan di Registry", Toast.LENGTH_LONG).show()
+                                    } else scope.launch {
+                                        val result = mqttCommandDispatcher.dispatch(
+                                            component = component,
+                                            value = value,
+                                            dashboards = brokerDashboards,
+                                            panels = brokerPanels
+                                        )
+                                        result.onFailure { error -> Toast.makeText(context, "Perintah MQTT gagal: ${error.message}", Toast.LENGTH_LONG).show() }
+                                            .onSuccess { dispatch ->
+                                                if (!dispatch.handled) communication.writeComponent(selectedDevice, component, value)
+                                                    .onFailure { error -> Toast.makeText(context, "Perintah komponen gagal: ${error.message}", Toast.LENGTH_LONG).show() }
+                                            }
+                                    }
                                 }
-                            )
-                        }
-                    } else {
-                        item(key = "automation-${selectedDevice.id}-$selectedSection") {
-                            AutomationPanel(
-                                device = selectedDevice,
-                                section = if (selectedSection == 2) 2 else 1,
-                                communication = communication,
-                                localAddress = localIp,
-                                timerDeadlines = timerDeadlines,
-                                timerTargets = timerTargets,
-                                scheduleOnTimes = scheduleOnTimes,
-                                scheduleOffTimes = scheduleOffTimes,
-                                scheduleEnabled = scheduleEnabled
                             )
                         }
                     }
@@ -1269,6 +1176,7 @@ fun NoviaApp() {
                 dashboards = brokerDashboards,
                 panels = brokerPanels,
                 runtime = universalMqttRuntime,
+                initialAccountId = selectedBrokerAccountId,
                 onDismiss = { mqttRuntimeOpen = false }
             )
         }

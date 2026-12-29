@@ -14,6 +14,8 @@ import androidx.compose.ui.unit.dp
 import com.noviahome.multiesp.DeviceComponentEntity
 import com.noviahome.multiesp.component.ComponentDefinition
 import com.noviahome.multiesp.component.ComponentType
+import com.noviahome.multiesp.component.ComponentCapability
+import com.noviahome.multiesp.component.ComponentCapabilityResolver
 
 /** Full-manual component manager. Registry is owned by the app, not firmware discovery. */
 @Composable
@@ -39,6 +41,7 @@ fun ComponentRegistryPanel(
                     Column(Modifier.weight(1f)) {
                         Text(component.name, style = MaterialTheme.typography.titleSmall)
                         Text("${component.componentKey} · ${component.componentType} · ${component.unit.ifBlank { "tanpa satuan" }}", style = MaterialTheme.typography.bodySmall)
+                        Text("Views: ${ComponentCapabilityResolver.resolve(component).joinToString { it.wireName }.ifBlank { "tidak ditampilkan" }}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                         Text(if (component.channelIndex != null) "Mapping: CH${component.channelIndex + 1}" else "Mapping hardware belum diatur", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     IconButton(onClick = { editing = component; dialogOpen = true }) { Icon(Icons.Default.Edit, contentDescription = "Edit") }
@@ -68,6 +71,9 @@ private fun ManualComponentDialog(
     var unit by remember(initial?.id) { mutableStateOf(initial?.unit ?: type.defaultUnit) }
     var writable by remember(initial?.id) { mutableStateOf(initial?.writable ?: type.writableByDefault) }
     var channel by remember(initial?.id) { mutableStateOf(initial?.channelIndex?.plus(1)?.toString().orEmpty()) }
+    var capabilities by remember(initial?.id) {
+        mutableStateOf(initial?.let { ComponentCapabilityResolver.resolve(it) } ?: ComponentCapabilityResolver.defaultForType(type.wireName))
+    }
     var expanded by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
@@ -80,7 +86,7 @@ private fun ManualComponentDialog(
                 ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
                     OutlinedTextField(value = type.name, onValueChange = {}, readOnly = true, label = { Text("Tipe") }, modifier = Modifier.menuAnchor())
                     ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                        ComponentType.entries.forEach { option -> DropdownMenuItem(text = { Text(option.name) }, onClick = { type = option; unit = option.defaultUnit; writable = option.writableByDefault; expanded = false }) }
+                        ComponentType.entries.forEach { option -> DropdownMenuItem(text = { Text(option.name) }, onClick = { type = option; unit = option.defaultUnit; writable = option.writableByDefault; capabilities = ComponentCapabilityResolver.defaultForType(option.wireName); expanded = false }) }
                     }
                 }
                 OutlinedTextField(unit, { unit = it }, label = { Text("Satuan") }, singleLine = true)
@@ -89,7 +95,16 @@ private fun ManualComponentDialog(
                     Checkbox(checked = writable, onCheckedChange = { writable = it })
                     Text("Dapat dikontrol", modifier = Modifier.padding(top = 12.dp))
                 }
-                Text("Mapping channel menghubungkan komponen ke output perangkat. Kosongkan untuk sensor atau sumber data eksternal.", style = MaterialTheme.typography.bodySmall)
+                Text("Tampilkan pada fitur", style = MaterialTheme.typography.labelLarge)
+                ComponentCapability.entries.forEach { capability ->
+                    Row {
+                        Checkbox(checked = capability in capabilities, onCheckedChange = { checked ->
+                            capabilities = if (checked) capabilities + capability else capabilities - capability
+                        })
+                        Text(capability.wireName.uppercase(), modifier = Modifier.padding(top = 12.dp))
+                    }
+                }
+                Text("Mapping channel menghubungkan komponen ke output perangkat. Capability menentukan tab dinamis tempat komponen ditampilkan.", style = MaterialTheme.typography.bodySmall)
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
@@ -97,7 +112,8 @@ private fun ManualComponentDialog(
             val channelNumber = channel.toIntOrNull()
             val definition = ComponentDefinition(
                 componentKey = key.trim(), type = type, name = name.trim(), unit = unit.trim(), writable = writable,
-                channelIndex = channelNumber?.minus(1)
+                channelIndex = channelNumber?.minus(1),
+                capabilities = capabilities
             )
             error = when {
                 definition.validate() != null -> definition.validate()
