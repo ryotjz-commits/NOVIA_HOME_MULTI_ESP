@@ -101,7 +101,7 @@ import com.noviahome.multiesp.component.ComponentCapability
 import com.noviahome.multiesp.ui.component.ComponentRegistryPanel
 import com.noviahome.multiesp.ui.broker.BrokerAccountManagerDialog
 import com.noviahome.multiesp.ui.broker.BrokerAccountCenterPanel
-import com.noviahome.multiesp.ui.broker.BrokerWorkspaceDialog
+import com.noviahome.multiesp.ui.broker.BrokerWorkspaceScreen
 import com.noviahome.multiesp.ui.dashboard.DynamicPanelManagerDialog
 import com.noviahome.multiesp.ui.broker.UniversalMqttRuntimeDialog
 import com.noviahome.multiesp.protocol.UniversalMqttRuntime
@@ -612,7 +612,11 @@ fun NoviaApp() {
     }
     val powerSnapshots = remember(devices, automationClockNow, powerRefresh) { powerEngine.snapshots(devices, automationClockNow) }
     val powerSessions = remember(powerRefresh, automationClockNow) { powerEngine.recentSessions(12) }
-    val selectedDevice = devices.firstOrNull { it.id == selectedDeviceId } ?: devices.firstOrNull()
+    // Capability tabs are scoped to the currently selected broker account when one is active.
+    val workspaceDevices = remember(devices, selectedBrokerAccountId) {
+        selectedBrokerAccountId?.let { accountId -> devices.filter { it.brokerAccountId == accountId } } ?: devices
+    }
+    val selectedDevice = workspaceDevices.firstOrNull { it.id == selectedDeviceId } ?: workspaceDevices.firstOrNull()
     val componentDatabase = appDatabase
     var componentManagerBusy by remember { mutableStateOf(false) }
     val componentFlow = remember(selectedDevice?.id) {
@@ -630,7 +634,7 @@ fun NoviaApp() {
             ?: kotlinx.coroutines.flow.flowOf(emptyList())
     }
     val brokerWorkspaceComponents by brokerComponentFlow.collectAsState(initial = emptyList())
-    val selectedDeviceIndex = devices.indexOfFirst { it.id == selectedDevice?.id }.coerceAtLeast(0)
+    val selectedDeviceIndex = workspaceDevices.indexOfFirst { it.id == selectedDevice?.id }.coerceAtLeast(0)
     val dashboardListState = rememberLazyListState()
 
     LaunchedEffect(devices, selectedDeviceId) {
@@ -819,7 +823,7 @@ fun NoviaApp() {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
-                if (!localModeOpen) Surface(
+                if (!localModeOpen && !brokerWorkspaceOpen) Surface(
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
                     shadowElevation = 1.dp
                 ) {
@@ -911,7 +915,7 @@ fun NoviaApp() {
                 }
             },
             bottomBar = {
-                if (!localModeOpen) {
+                if (!localModeOpen && !brokerWorkspaceOpen) {
                     NavigationBar(
                         containerColor = MaterialTheme.colorScheme.surface,
                         contentColor = MaterialTheme.colorScheme.onSurface,
@@ -953,6 +957,27 @@ fun NoviaApp() {
         ) { padding ->
             if (localModeOpen) {
                 LocalWebViewScreen(localIp, localRefreshKey, Modifier.fillMaxSize()) { localIpDialog = true }
+            } else if (brokerWorkspaceOpen) {
+                val workspaceAccount = brokerAccounts.firstOrNull { it.id == selectedBrokerAccountId }
+                if (workspaceAccount != null) {
+                    BrokerWorkspaceScreen(
+                        account = workspaceAccount,
+                        devices = devices.filter { it.brokerAccountId == workspaceAccount.id },
+                        unassignedDevices = unassignedBrokerDevices,
+                        components = brokerWorkspaceComponents,
+                        onAssign = { device ->
+                            scope.launch {
+                                dao.assignToBroker(device.id, workspaceAccount.id)
+                                Toast.makeText(context, "${device.name} ditautkan ke ${workspaceAccount.name}", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onOpenMqttSettings = { brokerWorkspaceOpen = false; mqttRuntimeOpen = true },
+                        onBack = { brokerWorkspaceOpen = false },
+                        modifier = Modifier.fillMaxSize().padding(padding)
+                    )
+                } else {
+                    brokerWorkspaceOpen = false
+                }
             } else Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -966,7 +991,7 @@ fun NoviaApp() {
                         contentColor = MaterialTheme.colorScheme.primary,
                         divider = {}
                     ) {
-                        devices.forEachIndexed { index, device ->
+                        workspaceDevices.forEachIndexed { index, device ->
                             Tab(
                                 selected = index == selectedDeviceIndex,
                                 onClick = {
@@ -1177,35 +1202,6 @@ fun NoviaApp() {
                     }
                 }
             )
-        }
-
-        if (brokerWorkspaceOpen) {
-            val workspaceAccount = brokerAccounts.firstOrNull { it.id == selectedBrokerAccountId }
-            if (workspaceAccount != null) {
-                val ownedDevices = devices.filter { it.brokerAccountId == workspaceAccount.id }
-                BrokerWorkspaceDialog(
-                    account = workspaceAccount,
-                    devices = ownedDevices,
-                    unassignedDevices = unassignedBrokerDevices,
-                    components = brokerWorkspaceComponents,
-                    onAssign = { device ->
-                        scope.launch {
-                            dao.assignToBroker(device.id, workspaceAccount.id)
-                            Toast.makeText(context, "${device.name} ditautkan ke ${workspaceAccount.name}", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    onSelectDevice = { device ->
-                        selectedDeviceId = device.id
-                        selectedSection = 1
-                        brokerWorkspaceOpen = false
-                    },
-                    onOpenMqttSettings = {
-                        brokerWorkspaceOpen = false
-                        mqttRuntimeOpen = true
-                    },
-                    onDismiss = { brokerWorkspaceOpen = false }
-                )
-            } else brokerWorkspaceOpen = false
         }
 
         if (mqttRuntimeOpen) {
