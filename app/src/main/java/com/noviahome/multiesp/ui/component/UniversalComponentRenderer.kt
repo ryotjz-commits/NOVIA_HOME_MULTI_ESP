@@ -1,6 +1,7 @@
 package com.noviahome.multiesp.ui.component
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -47,20 +48,23 @@ fun UniversalComponentRenderer(
     liveValues: Map<String, Any?> = emptyMap(),
     pendingKeys: Set<String> = emptySet(),
     onWrite: (String, Any) -> Unit = { _, _ -> },
+    onOpen: (DeviceComponentEntity) -> Unit = {},
+    listMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     if (components.isEmpty()) return
     val telemetryByKey = latestTelemetry.associateBy { it.componentKey }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("KOMPONEN PERANGKAT", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-        components.chunked(2).forEach { rowItems ->
+        val rows = if (listMode) components.map { listOf(it) } else components.chunked(2)
+        rows.forEach { rowItems ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                 rowItems.forEach { component ->
                     val type = ComponentType.fromWire(component.componentType)
                     val telemetry = telemetryByKey[component.componentKey]
                     val raw = liveValues[component.componentKey] ?: telemetry?.valueNumber ?: telemetry?.valueText
                     Card(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).clickable { onOpen(component) },
                         shape = RoundedCornerShape(18.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                     ) {

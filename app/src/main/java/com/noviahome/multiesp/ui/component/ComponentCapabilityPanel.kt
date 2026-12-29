@@ -11,6 +11,10 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.noviahome.multiesp.DeviceComponentEntity
@@ -29,6 +33,19 @@ fun ComponentCapabilityPanel(
     modifier: Modifier = Modifier
 ) {
     val matching = ComponentCapabilityResolver.componentsFor(components, capability)
+    var openedComponentKey by remember(capability) { mutableStateOf<String?>(null) }
+    var listMode by remember(capability) { mutableStateOf(false) }
+    val openedComponent = matching.firstOrNull { it.componentKey == openedComponentKey }
+    if (openedComponent != null) {
+        ComponentControlWorkspace(
+            component = openedComponent,
+            telemetry = latestTelemetry.firstOrNull { it.componentKey == openedComponent.componentKey },
+            onBack = { openedComponentKey = null },
+            onWrite = onWrite,
+            modifier = modifier
+        )
+        return
+    }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             when (capability) {
@@ -72,10 +89,21 @@ fun ComponentCapabilityPanel(
                 }
             }
         } else {
+            if (matching.any { it.componentType.equals("SWITCH", true) }) {
+                androidx.compose.foundation.layout.Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    androidx.compose.material3.TextButton(onClick = { listMode = false }) { Text(if (!listMode) "✓ Grid" else "Grid") }
+                    androidx.compose.material3.TextButton(onClick = { listMode = true }) { Text(if (listMode) "✓ List" else "List") }
+                }
+            }
             UniversalComponentRenderer(
                 components = matching,
                 latestTelemetry = latestTelemetry,
-                onWrite = onWrite
+                onWrite = onWrite,
+                onOpen = { openedComponentKey = it.componentKey },
+                listMode = listMode
             )
         }
     }
