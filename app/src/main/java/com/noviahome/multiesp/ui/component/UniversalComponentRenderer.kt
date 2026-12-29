@@ -14,6 +14,16 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.DeviceThermostat
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.ElectricBolt
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Straighten
+import androidx.compose.material.icons.filled.Opacity
+import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -53,20 +63,25 @@ fun UniversalComponentRenderer(
                         shape = RoundedCornerShape(18.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                     ) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(component.name, style = MaterialTheme.typography.titleSmall)
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                                    Icon(componentIcon(type), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(7.dp).size(19.dp))
+                                }
+                                Text(component.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 2)
+                            }
                             when (type) {
                                 ComponentType.SWITCH -> {
                                     val reported = when (raw) { is Boolean -> raw; is Number -> raw.toInt() != 0; is String -> raw.equals("on", true) || raw == "1"; else -> false }
                                     val checked = reported
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                                        Text(if (checked) "ON" else "OFF", style = MaterialTheme.typography.bodyMedium)
+                                        Text(if (component.componentKey in pendingKeys) "Mengirim…" else if (checked) "Aktif" else "Nonaktif", style = MaterialTheme.typography.bodyMedium, color = if (component.componentKey in pendingKeys) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
                                         Switch(checked = checked, enabled = component.writable && component.componentKey !in pendingKeys, onCheckedChange = { next -> onWrite(component.componentKey, next) })
                                     }
                                 }
                                 ComponentType.DIMMER -> {
                                     val number = (raw as? Number)?.toFloat() ?: raw?.toString()?.toFloatOrNull() ?: 0f
-                                    Text("${number.toInt()} ${component.unit.ifBlank { "%" }}")
+                                    Text("${number.toInt()} ${component.unit.ifBlank { "%" }}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                                     val min = (component.minValue ?: 0.0).toFloat()
                                     val max = (component.maxValue ?: 100.0).toFloat().takeIf { it > min } ?: (min + 1f)
                                     Slider(value = number.coerceIn(min, max), onValueChange = { onWrite(component.componentKey, it.toDouble()) }, enabled = component.writable && component.componentKey !in pendingKeys, valueRange = min..max)
@@ -78,7 +93,10 @@ fun UniversalComponentRenderer(
                                     if (telemetry?.quality?.equals("GOOD", true) == false) Text("Kualitas: ${telemetry.quality}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                                 }
                             }
-                            Text(type.name.replace('_', ' '), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(type.name.replace('_', ' '), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (!component.writable) Text("Baca saja", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
                 }
@@ -86,4 +104,18 @@ fun UniversalComponentRenderer(
             }
         }
     }
+}
+
+
+private fun componentIcon(type: ComponentType) = when (type) {
+    ComponentType.SWITCH -> Icons.Default.PowerSettingsNew
+    ComponentType.DIMMER -> Icons.Default.Tune
+    ComponentType.TEMPERATURE -> Icons.Default.DeviceThermostat
+    ComponentType.HUMIDITY -> Icons.Default.WaterDrop
+    ComponentType.DISTANCE -> Icons.Default.Straighten
+    ComponentType.WATER_LEVEL -> Icons.Default.Opacity
+    ComponentType.VOLTAGE, ComponentType.CURRENT, ComponentType.POWER, ComponentType.ENERGY -> Icons.Default.ElectricBolt
+    ComponentType.SCHEDULE -> Icons.Default.Schedule
+    ComponentType.TIMER -> Icons.Default.Timer
+    ComponentType.CUSTOM -> Icons.Default.HelpOutline
 }
