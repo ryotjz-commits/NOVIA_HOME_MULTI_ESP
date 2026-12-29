@@ -45,16 +45,45 @@ fun BrokerAccountCenterPanel(
     modifier: Modifier = Modifier
 ) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Column(Modifier.weight(1f)) {
-                Text("AKUN BROKER", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                Text("Pilih koneksi untuk membuka workspace perangkat dan komponennya.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // Keep the heading on its own full-width row. Placing two intrinsic-width
+        // buttons beside a weighted text column caused the heading to collapse on
+        // narrow phones (one or two characters per line).
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    "AKUN BROKER",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    "Pilih koneksi untuk membuka workspace perangkat dan komponennya.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedButton(onClick = onImportConfiguration) { Text("Import JSON") }
-                FilledTonalButton(onClick = onManageAccounts) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = onImportConfiguration,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Import JSON", maxLines = 1)
+                }
+                FilledTonalButton(
+                    onClick = onManageAccounts,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Icon(Icons.Default.Add, contentDescription = null)
-                    Text("Tambah", modifier = Modifier.padding(start = 5.dp))
+                    Text("Tambah", modifier = Modifier.padding(start = 5.dp), maxLines = 1)
                 }
             }
         }
