@@ -96,6 +96,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.noviahome.multiesp.protocol.DeviceCommunicationManager
 import com.noviahome.multiesp.ui.component.UniversalComponentRenderer
+import com.noviahome.multiesp.ui.component.ComponentRegistryPanel
+import com.noviahome.multiesp.component.ComponentRepository
+import com.noviahome.multiesp.component.ComponentDefinition
+import com.noviahome.multiesp.ComponentTelemetryEntity
+import kotlinx.coroutines.flow.collect
 import com.noviahome.multiesp.ui.local.LocalWebViewScreen
 import com.noviahome.multiesp.ui.monitoring.FleetMonitoringOverview
 import com.noviahome.multiesp.ui.monitoring.DeviceMonitoringPanel
@@ -555,6 +560,9 @@ fun NoviaApp() {
     val powerSessions = remember(powerRefresh, automationClockNow) { powerEngine.recentSessions(12) }
     val selectedDevice = devices.firstOrNull { it.id == selectedDeviceId } ?: devices.firstOrNull()
     val componentDatabase = remember { DeviceDatabase.getDatabase(context) }
+    val componentRepository = remember(componentDatabase) { ComponentRepository(componentDatabase) }
+    var componentDiscoveryBusy by remember { mutableStateOf(false) }
+    var componentStreamStartedFor by remember { mutableStateOf<Long?>(null) }
     val componentFlow = remember(selectedDevice?.id) {
         selectedDevice?.let { componentDatabase.deviceComponentDao().observeEnabledForDevice(it.id) }
             ?: kotlinx.coroutines.flow.flowOf(emptyList())
@@ -964,6 +972,64 @@ fun NoviaApp() {
                                                 Toast.makeText(context, "Gagal mengirim: ${it.message}", Toast.LENGTH_LONG).show()
                                             }
                                         relayBusy[stateKey] = false
+                                    }
+                                }
+                            )
+                        }
+                        item(key = "component-registry-actions-${selectedDevice.id}") {
+                            ComponentRegistryPanel(
+                                componentCount = registeredComponents.size,
+                                busy = componentDiscoveryBusy,
+                                onDiscover = {
+                                    if (!componentDiscoveryBusy) scope.launch {
+                                        componentDiscoveryBusy = true
+                                        communication.discoverComponents(selectedDevice)
+                                            .onSuccess { snapshot ->
+                                                componentRepository.applyDiscovery(selectedDevice.id, snapshot.components)
+                                                    .onSuccess { count -> Toast.makeText(context, "Discovery selesai: $count komponen baru", Toast.LENGTH_LONG).show() }
+                                                    .onFailure { error -> Toast.makeText(context, "Gagal menyimpan discovery: ${error.message}", Toast.LENGTH_LONG).show() }
+                                                if (componentStreamStartedFor != selectedDevice.id) {
+                                                    componentStreamStartedFor = selectedDevice.id
+                                                    communication.componentValueUpdates(selectedDevice.id)?.let { stream ->
+                                                        scope.launch {
+                                                            stream.collect { update ->
+                                                                componentRepository.recordTelemetry(ComponentTelemetryEntity(
+                                                                    deviceDbId = selectedDevice.id,
+                                                                    componentKey = update.componentKey,
+                                                                    valueNumber = (update.value as? Number)?.toDouble(),
+                                                                    valueText = update.value?.toString().orEmpty(),
+                                                                    unit = update.unit,
+                                                                    quality = update.quality,
+                                                                    timestamp = update.timestamp
+                                                                ))
+                                                            }
+                                                        }
+                                                    }
+                                                    communication.componentTelemetryUpdates(selectedDevice.id)?.let { stream ->
+                                                        scope.launch {
+                                                            stream.collect { update ->
+                                                                componentRepository.recordTelemetry(ComponentTelemetryEntity(
+                                                                    deviceDbId = selectedDevice.id,
+                                                                    componentKey = update.componentKey,
+                                                                    valueNumber = update.value,
+                                                                    unit = update.unit,
+                                                                    quality = update.quality,
+                                                                    timestamp = update.timestamp
+                                                                ))
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            .onFailure { error -> Toast.makeText(context, "Discovery gagal: ${error.message}", Toast.LENGTH_LONG).show() }
+                                        componentDiscoveryBusy = false
+                                    }
+                                },
+                                onManualAdd = { definition: ComponentDefinition ->
+                                    scope.launch {
+                                        componentRepository.addManual(selectedDevice.id, definition)
+                                            .onSuccess { Toast.makeText(context, "Komponen ${definition.name} ditambahkan", Toast.LENGTH_SHORT).show() }
+                                            .onFailure { error -> Toast.makeText(context, "Gagal menambah komponen: ${error.message}", Toast.LENGTH_LONG).show() }
                                     }
                                 }
                             )
