@@ -30,6 +30,30 @@ class UniversalMqttRuntime(
         val receivedAt: Long
     )
 
+    data class BrokerDiagnostics(
+        val desiredTopics: Set<String> = emptySet(),
+        val activeTopics: Set<String> = emptySet(),
+        val receivedMessages: Long = 0,
+        val decodedValues: Long = 0,
+        val unmatchedMessages: Long = 0,
+        val telemetryRejected: Long = 0,
+        val subscribeErrors: Long = 0,
+        val unsubscribeErrors: Long = 0,
+        val publishSuccess: Long = 0,
+        val publishErrors: Long = 0,
+        val lastMessageAt: Long? = null,
+        val lastError: String? = null
+    )
+
+    data class DiagnosticEvent(
+        val accountId: Long,
+        val timestamp: Long,
+        val severity: String,
+        val action: String,
+        val topic: String? = null,
+        val detail: String
+    )
+
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val clients = ConcurrentHashMap<Long, MqttClient>()
     private val desiredSubscriptions = ConcurrentHashMap<Long, Set<String>>()
@@ -40,6 +64,7 @@ class UniversalMqttRuntime(
     private val accountLocks = ConcurrentHashMap<Long, Any>()
     private val stateLock = Any()
     private val messageLock = Any()
+    private val diagnosticsLock = Any()
     private data class PendingAck(
         val accountId: Long,
         val topic: String,
@@ -57,6 +82,10 @@ class UniversalMqttRuntime(
     val messages: StateFlow<List<MessageValue>> = _messages
     private val _decodedValues = MutableStateFlow<List<DecodedMqttValue>>(emptyList())
     val decodedValues: StateFlow<List<DecodedMqttValue>> = _decodedValues
+    private val _diagnostics = MutableStateFlow<Map<Long, BrokerDiagnostics>>(emptyMap())
+    val diagnostics: StateFlow<Map<Long, BrokerDiagnostics>> = _diagnostics
+    private val _diagnosticEvents = MutableStateFlow<List<DiagnosticEvent>>(emptyList())
+    val diagnosticEvents: StateFlow<List<DiagnosticEvent>> = _diagnosticEvents
 
     /** Connects one account without affecting any other broker session. */
     suspend fun connect(
@@ -71,6 +100,8 @@ class UniversalMqttRuntime(
             desiredSubscriptions[account.id] = topics
             desiredSubscriptionQos[account.id] = subscriptionQosFor(panels)
             panelBindings[account.id] = panels.toList()
+            updateDiagnostics(account.id) { it.copy(desiredTopics = topics) }
+            logDiagnostic(account.id, "INFO", "BINDINGS_UPDATED", detail = "${topics.size} desired topic(s)")
 
             disconnectInternal(account.id)
             val host = account.host.trim()
@@ -96,6 +127,8 @@ class UniversalMqttRuntime(
 
                 override fun connectionLost(cause: Throwable?) {
                     activeSubscriptions.remove(account.id)
+                    updateDiagnostics(account.id) { it.copy(activeTopics = emptySet(), lastError = cause?.message ?: "connection lost") }
+                    logDiagnostic(account.id, "ERROR", "CONNECTION_LOST", detail = cause?.message ?: "connection lost")
                     setConnectionState(
                         account.id,
                         "DISCONNECTED: ${cause?.message ?: "connection lost"}"
@@ -128,13 +161,26 @@ class UniversalMqttRuntime(
                             } + item
                         ).takeLast(MAX_MESSAGES)
                         val panels = panelBindings[account.id].orEmpty()
-                        val decoded = panels.flatMap { panel ->
-                            UniversalMqttMessageDecoder.decode(account.id, panel, topic, item.payload, item.receivedAt)
+                        updateDiagnostics(account.id) { it.copy(receivedMessages = it.receivedMessages + 1, lastMessageAt = item.receivedAt) }
+                        val decoded = mutableListOf<DecodedMqttValue>()
+                        panels.forEach { panel ->
+                            runCatching { UniversalMqttMessageDecoder.decode(account.id, panel, topic, item.payload, item.receivedAt) }
+                                .onSuccess { decoded.addAll(it) }
+                                .onFailure { error ->
+                                    logDiagnostic(account.id, "WARNING", "DECODE_REJECTED", topic, error.message ?: "Payload tidak dapat didekode")
+                                }
                         }
                         if (decoded.isNotEmpty()) {
                             _decodedValues.value = (_decodedValues.value + decoded).takeLast(MAX_DECODED_VALUES)
+                            updateDiagnostics(account.id) { it.copy(decodedValues = it.decodedValues + decoded.size) }
                             // Persistence is deliberately off the Paho callback thread.
-                            ioScope.launch { runCatching { onDecodedValues(panels, decoded) } }
+                            ioScope.launch {
+                                runCatching { onDecodedValues(panels, decoded) }
+                                    .onFailure { logDiagnostic(account.id, "ERROR", "TELEMETRY_PERSIST_FAILED", topic, it.message ?: "Gagal menyimpan telemetry") }
+                            }
+                        } else {
+                            updateDiagnostics(account.id) { it.copy(unmatchedMessages = it.unmatchedMessages + 1) }
+                            logDiagnostic(account.id, "WARNING", "UNMATCHED_MESSAGE", topic, "Pesan diterima tetapi tidak cocok dengan binding decoder")
                         }
                     }
                 }
@@ -183,6 +229,8 @@ class UniversalMqttRuntime(
                 desiredSubscriptions[accountId] = topics
                 desiredSubscriptionQos[accountId] = subscriptionQosFor(panels)
                 panelBindings[accountId] = panels.toList()
+                updateDiagnostics(accountId) { it.copy(desiredTopics = topics) }
+                logDiagnostic(accountId, "INFO", "BINDINGS_UPDATED", detail = "${topics.size} desired topic(s)")
                 val client = clients[accountId] ?: return@synchronized
                 require(client.isConnected) { "Broker belum terhubung" }
                 synchronizeSubscriptionsLocked(client, accountId, topics)
@@ -219,18 +267,30 @@ class UniversalMqttRuntime(
         }
         (active - desired).forEach { topic ->
             runCatching { client.unsubscribe(topic) }
-                .onSuccess { active.remove(topic) }
+                .onSuccess {
+                    active.remove(topic)
+                    logDiagnostic(accountId, "INFO", "UNSUBSCRIBED", topic, "Subscription dilepas")
+                }
                 .onFailure {
+                    updateDiagnostics(accountId) { d -> d.copy(unsubscribeErrors = d.unsubscribeErrors + 1, lastError = it.message) }
+                    logDiagnostic(accountId, "ERROR", "UNSUBSCRIBE_FAILED", topic, it.message ?: "Unsubscribe gagal")
                     setConnectionState(accountId, "UNSUBSCRIBE ERROR: ${it.message}")
                 }
         }
         (desired - active).forEach { topic ->
-            runCatching { client.subscribe(topic, DEFAULT_QOS) }
-                .onSuccess { active.add(topic) }
+            val qos = desiredSubscriptionQos[accountId]?.get(topic) ?: DEFAULT_QOS
+            runCatching { client.subscribe(topic, qos) }
+                .onSuccess {
+                    active.add(topic)
+                    logDiagnostic(accountId, "INFO", "SUBSCRIBED", topic, "Subscription aktif · QoS $qos")
+                }
                 .onFailure {
+                    updateDiagnostics(accountId) { d -> d.copy(subscribeErrors = d.subscribeErrors + 1, lastError = it.message) }
+                    logDiagnostic(accountId, "ERROR", "SUBSCRIBE_FAILED", topic, it.message ?: "Subscribe gagal")
                     setConnectionState(accountId, "SUBSCRIBE ERROR: ${it.message}")
                 }
         }
+        updateDiagnostics(accountId) { it.copy(activeTopics = active.toSet()) }
     }
 
     suspend fun publish(
@@ -254,6 +314,11 @@ class UniversalMqttRuntime(
                 isRetained = retained
             }
             client.publish(normalizedTopic, message)
+            updateDiagnostics(accountId) { it.copy(publishSuccess = it.publishSuccess + 1) }
+            logDiagnostic(accountId, "INFO", "PUBLISH_SENT", normalizedTopic, "Publish berhasil dikirim · QoS $qos")
+        }.onFailure {
+            updateDiagnostics(accountId) { d -> d.copy(publishErrors = d.publishErrors + 1, lastError = it.message) }
+            logDiagnostic(accountId, "ERROR", "PUBLISH_FAILED", topic, it.message ?: "Publish gagal")
         }
     }
 
@@ -329,6 +394,10 @@ class UniversalMqttRuntime(
             _decodedValues.value = _decodedValues.value.filterNot { it.accountId == accountId }
         }
         synchronized(stateLock) { _connectionStates.value = _connectionStates.value - accountId }
+        synchronized(diagnosticsLock) {
+            _diagnostics.value = _diagnostics.value - accountId
+            _diagnosticEvents.value = _diagnosticEvents.value.filterNot { it.accountId == accountId }
+        }
         accountLocks.remove(accountId)
     }
 
@@ -339,6 +408,7 @@ class UniversalMqttRuntime(
                 runCatching { client.close() }
             }
             activeSubscriptions.remove(accountId)
+            updateDiagnostics(accountId) { it.copy(activeTopics = emptySet()) }
             pendingAcks.values.filter { it.accountId == accountId }.forEach {
                 it.deferred.completeExceptionally(IllegalStateException("Broker disconnected"))
                 pendingAcks.remove(it.commandId, it)
@@ -365,6 +435,40 @@ class UniversalMqttRuntime(
         }
     }
 
+    /** Records component-pipeline validation or persistence rejections for the diagnostics view. */
+    fun recordPipelineReport(accountId: Long, accepted: Int, rejected: List<String>) {
+        if (accepted > 0) logDiagnostic(accountId, "INFO", "TELEMETRY_ACCEPTED", detail = "$accepted nilai telemetry tersimpan")
+        if (rejected.isNotEmpty()) {
+            updateDiagnostics(accountId) { it.copy(telemetryRejected = it.telemetryRejected + rejected.size) }
+            rejected.take(10).forEach { reason ->
+                logDiagnostic(accountId, "WARNING", "TELEMETRY_REJECTED", detail = reason)
+            }
+        }
+    }
+
+    private fun updateDiagnostics(accountId: Long, transform: (BrokerDiagnostics) -> BrokerDiagnostics) {
+        synchronized(diagnosticsLock) {
+            val current = _diagnostics.value[accountId] ?: BrokerDiagnostics()
+            _diagnostics.value = _diagnostics.value + (accountId to transform(current))
+        }
+    }
+
+    private fun logDiagnostic(
+        accountId: Long,
+        severity: String,
+        action: String,
+        topic: String? = null,
+        detail: String
+    ) {
+        val event = DiagnosticEvent(accountId, System.currentTimeMillis(), severity, action, topic, detail)
+        synchronized(diagnosticsLock) {
+            _diagnosticEvents.value = (_diagnosticEvents.value + event).takeLast(MAX_DIAGNOSTIC_EVENTS)
+        }
+        if (severity == "ERROR" || severity == "WARNING") {
+            updateDiagnostics(accountId) { it.copy(lastError = detail) }
+        }
+    }
+
     private fun setConnectionState(accountId: Long, state: String) {
         synchronized(stateLock) {
             _connectionStates.value = _connectionStates.value + (accountId to state)
@@ -377,5 +481,6 @@ class UniversalMqttRuntime(
         const val KEEP_ALIVE_SECONDS = 30
         const val MAX_MESSAGES = 500
         const val MAX_DECODED_VALUES = 1000
+        const val MAX_DIAGNOSTIC_EVENTS = 300
     }
 }

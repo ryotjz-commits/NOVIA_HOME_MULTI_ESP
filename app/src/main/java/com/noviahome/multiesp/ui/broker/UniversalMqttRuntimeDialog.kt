@@ -26,6 +26,8 @@ fun UniversalMqttRuntimeDialog(
     val connections by runtime.connectionStates.collectAsState()
     val messages by runtime.messages.collectAsState()
     val decodedValues by runtime.decodedValues.collectAsState()
+    val diagnostics by runtime.diagnostics.collectAsState()
+    val diagnosticEvents by runtime.diagnosticEvents.collectAsState()
     var dashboardId by remember(dashboards, initialAccountId) { mutableLongStateOf(dashboards.firstOrNull { it.brokerAccountId == initialAccountId }?.id ?: dashboards.firstOrNull()?.id ?: 0L) }
     var busy by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<String?>(null) }
@@ -78,6 +80,28 @@ fun UniversalMqttRuntimeDialog(
                     }
                 } else Text("Belum ada akun broker untuk dashboard ini.")
                 feedback?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
+                HorizontalDivider()
+                Text("Runtime Diagnostics", style = MaterialTheme.typography.titleSmall)
+                if (account != null) {
+                    val diag = diagnostics[account.id] ?: UniversalMqttRuntime.BrokerDiagnostics()
+                    Text("Subscription: ${diag.activeTopics.size} aktif / ${diag.desiredTopics.size} diinginkan", style = MaterialTheme.typography.bodySmall)
+                    Text("RX ${diag.receivedMessages} · Decode ${diag.decodedValues} · Tidak cocok ${diag.unmatchedMessages} · Ditolak ${diag.telemetryRejected}", style = MaterialTheme.typography.bodySmall)
+                    Text("Subscribe error ${diag.subscribeErrors} · Unsubscribe error ${diag.unsubscribeErrors}", style = MaterialTheme.typography.bodySmall)
+                    Text("Publish sukses ${diag.publishSuccess} · gagal ${diag.publishErrors}", style = MaterialTheme.typography.bodySmall)
+                    diag.lastError?.let { Text("Error terakhir: $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    if (diag.activeTopics.isNotEmpty()) {
+                        Text("Topic aktif", style = MaterialTheme.typography.labelMedium)
+                        diag.activeTopics.sorted().forEach { topic -> Text("• $topic", style = MaterialTheme.typography.bodySmall) }
+                    }
+                    val recentDiagnostics = diagnosticEvents.filter { it.accountId == account.id }.takeLast(12).asReversed()
+                    if (recentDiagnostics.isNotEmpty()) {
+                        Text("Log terbaru", style = MaterialTheme.typography.labelMedium)
+                        recentDiagnostics.forEach { event ->
+                            Text("${event.severity} · ${event.action}${event.topic?.let { " · $it" } ?: ""}", style = MaterialTheme.typography.labelSmall)
+                            Text(event.detail, style = MaterialTheme.typography.bodySmall, color = if (event.severity == "ERROR") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                } else Text("Pilih broker untuk melihat diagnostik runtime.", style = MaterialTheme.typography.bodySmall)
                 HorizontalDivider()
                 Text("Panel Dashboard", style = MaterialTheme.typography.titleSmall)
                 dashboardPanels.forEach { panel ->

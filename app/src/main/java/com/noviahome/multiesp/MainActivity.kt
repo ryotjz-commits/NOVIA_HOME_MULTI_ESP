@@ -370,10 +370,14 @@ fun NoviaApp() {
     var mqttRuntimeOpen by remember { mutableStateOf(false) }
     var brokerWorkspaceOpen by remember { mutableStateOf(false) }
     var selectedBrokerAccountId by remember { mutableStateOf<Long?>(null) }
+    val mqttRuntimeHolder = remember { java.util.concurrent.atomic.AtomicReference<UniversalMqttRuntime?>(null) }
     val universalMqttRuntime = remember(mqttComponentPipeline) {
         UniversalMqttRuntime(onDecodedValues = { panels, values ->
-            mqttComponentPipeline.process(panels, values)
-        })
+            val report = mqttComponentPipeline.process(panels, values)
+            values.firstOrNull()?.accountId?.let { accountId ->
+                mqttRuntimeHolder.get()?.recordPipelineReport(accountId, report.accepted, report.rejected)
+            }
+        }).also { mqttRuntimeHolder.set(it) }
     }
     val mqttConnectionStates by universalMqttRuntime.connectionStates.collectAsState()
     val mqttCommandDispatcher = remember(universalMqttRuntime) {
