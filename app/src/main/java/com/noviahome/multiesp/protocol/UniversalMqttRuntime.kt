@@ -7,6 +7,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
@@ -34,6 +37,16 @@ class UniversalMqttRuntime(
     private val activeSubscriptions = ConcurrentHashMap<Long, MutableSet<String>>()
     private val stateLock = Any()
     private val messageLock = Any()
+    private data class PendingAck(
+        val accountId: Long,
+        val topic: String,
+        val commandId: String,
+        val expectedPayload: String?,
+        val deferred: CompletableDeferred<MessageValue>
+    )
+    private val pendingAcks = ConcurrentHashMap<String, PendingAck>()
+    private val _acknowledgements = MutableStateFlow<Map<String, String>>(emptyMap())
+    val acknowledgements: StateFlow<Map<String, String>> = _acknowledgements
 
     private val _connectionStates = MutableStateFlow<Map<Long, String>>(emptyMap())
     val connectionStates: StateFlow<Map<Long, String>> = _connectionStates
@@ -94,6 +107,16 @@ class UniversalMqttRuntime(
                         retained = message.isRetained,
                         receivedAt = System.currentTimeMillis()
                     )
+                    pendingAcks.values.firstOrNull { pending ->
+                        pending.accountId == account.id && pending.topic == topic &&
+                            (pending.expectedPayload == null || pending.expectedPayload == item.payload ||
+                                runCatching { org.json.JSONObject(item.payload).optString("commandId") == pending.commandId }.getOrDefault(false))
+                    }?.let { pending ->
+                        pending.deferred.complete(item)
+                        synchronized(stateLock) {
+                            _acknowledgements.value = _acknowledgements.value + (pending.commandId to "ACKNOWLEDGED")
+                        }
+                    }
                     synchronized(messageLock) {
                         _messages.value = (
                             _messages.value.filterNot {
@@ -216,6 +239,57 @@ class UniversalMqttRuntime(
         }
     }
 
+    /** Publishes a command and waits for an application-level acknowledgement on ackTopic.
+     * MQTT delivery completion alone is not treated as device execution acknowledgement.
+     */
+    suspend fun publishAwaitingAck(
+        accountId: Long,
+        topic: String,
+        payload: String,
+        ackTopic: String,
+        commandId: String,
+        expectedAckPayload: String? = null,
+        qos: Int = 1,
+        retained: Boolean = false,
+        timeoutMs: Long = 8_000L
+    ): Result<MessageValue> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(ackTopic.isNotBlank()) { "Topic acknowledgement belum diisi" }
+            require(timeoutMs in 500L..120_000L) { "Timeout acknowledgement harus 500–120000 ms" }
+            require(commandId.isNotBlank()) { "Command ID kosong" }
+            val client = clients[accountId] ?: error("Broker belum terhubung")
+            require(client.isConnected) { "Koneksi broker terputus" }
+            val pending = PendingAck(accountId, ackTopic, commandId, expectedAckPayload, CompletableDeferred())
+            check(pendingAcks.putIfAbsent(commandId, pending) == null) { "Command ID duplikat" }
+            synchronized(stateLock) { _acknowledgements.value = _acknowledgements.value + (commandId to "WAITING_ACK") }
+            var temporarySubscription = false
+            try {
+                val active = activeSubscriptions.computeIfAbsent(accountId) { ConcurrentHashMap.newKeySet<String>() }
+                synchronized(active) {
+                    if (ackTopic !in active) {
+                        client.subscribe(ackTopic, 1)
+                        active.add(ackTopic)
+                        temporarySubscription = ackTopic !in desiredSubscriptions[accountId].orEmpty()
+                    }
+                }
+                publish(accountId, topic, payload, qos, retained).getOrThrow()
+                withTimeout(timeoutMs) { pending.deferred.await() }
+            } catch (timeout: TimeoutCancellationException) {
+                synchronized(stateLock) { _acknowledgements.value = _acknowledgements.value + (commandId to "TIMEOUT") }
+                throw IllegalStateException("Perangkat belum mengirim acknowledgement dalam ${timeoutMs} ms")
+            } catch (error: Throwable) {
+                synchronized(stateLock) { _acknowledgements.value = _acknowledgements.value + (commandId to "FAILED: ${error.message}") }
+                throw error
+            } finally {
+                pendingAcks.remove(commandId, pending)
+                if (temporarySubscription && client.isConnected) {
+                    runCatching { client.unsubscribe(ackTopic) }
+                    activeSubscriptions[accountId]?.remove(ackTopic)
+                }
+            }
+        }
+    }
+
     suspend fun disconnect(accountId: Long) = withContext(Dispatchers.IO) {
         disconnectInternal(accountId)
     }
@@ -238,11 +312,29 @@ class UniversalMqttRuntime(
             runCatching { client.close() }
         }
         activeSubscriptions.remove(accountId)
+        pendingAcks.values.filter { it.accountId == accountId }.forEach {
+            it.deferred.completeExceptionally(IllegalStateException("Broker disconnected"))
+            pendingAcks.remove(it.commandId, it)
+        }
         setConnectionState(accountId, "DISCONNECTED")
     }
 
     suspend fun disconnectAll() = withContext(Dispatchers.IO) {
         clients.keys.toList().forEach(::disconnectInternal)
+    }
+
+    /** Called by the owning application lifecycle when the runtime is permanently disposed. */
+    suspend fun shutdown() = withContext(Dispatchers.IO) { close() }
+
+    /** Synchronous disposal hook for the owner; safe to call more than once. */
+    fun close() {
+        // Never perform broker I/O on the Android main thread during composition disposal.
+        ioScope.launch {
+            clients.keys.toList().forEach(::disconnectInternal)
+            pendingAcks.values.forEach { it.deferred.completeExceptionally(IllegalStateException("Runtime disposed")) }
+            pendingAcks.clear()
+            ioScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+        }
     }
 
     private fun setConnectionState(accountId: Long, state: String) {

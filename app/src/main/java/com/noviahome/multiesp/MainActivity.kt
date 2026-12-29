@@ -369,6 +369,11 @@ fun NoviaApp() {
     val mqttCommandDispatcher = remember(universalMqttRuntime) {
         UniversalMqttCommandDispatcher(universalMqttRuntime)
     }
+    // The runtime belongs to this app composition, not to individual dashboard recompositions.
+    // Dispose broker clients and pending acknowledgements when the owner is removed.
+    DisposableEffect(universalMqttRuntime) {
+        onDispose { universalMqttRuntime.close() }
+    }
 
     // Keep each broker's subscription set synchronized with all of its dashboards.
     // This is account-scoped: editing one dashboard never drops topics from another.
@@ -1082,6 +1087,10 @@ fun NoviaApp() {
                                                 if (!result.handled) {
                                                     communication.writeComponent(selectedDevice, component, value)
                                                         .onFailure { error -> Toast.makeText(context, "Perintah komponen gagal: ${error.message}", Toast.LENGTH_LONG).show() }
+                                                } else if (result.acknowledgement == "NOT_CONFIGURED") {
+                                                    Toast.makeText(context, "Perintah MQTT terkirim; acknowledgement perangkat belum dikonfigurasi.", Toast.LENGTH_SHORT).show()
+                                                } else {
+                                                    Toast.makeText(context, "Perangkat mengonfirmasi perintah.", Toast.LENGTH_SHORT).show()
                                                 }
                                             }
                                         }

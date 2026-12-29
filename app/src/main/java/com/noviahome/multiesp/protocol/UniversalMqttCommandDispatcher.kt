@@ -5,12 +5,13 @@ import com.noviahome.multiesp.MqttDashboardEntity
 import com.noviahome.multiesp.MqttDashboardPanelEntity
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.UUID
 
 /** Builds and dispatches component commands using explicit per-panel MQTT command bindings. */
 class UniversalMqttCommandDispatcher(
     private val runtime: UniversalMqttRuntime
 ) {
-    data class DispatchResult(val handled: Boolean, val topic: String? = null, val payload: String? = null)
+    data class DispatchResult(val handled: Boolean, val topic: String? = null, val payload: String? = null, val commandId: String? = null, val acknowledgement: String? = null)
 
     /**
      * Panel configJson command contract:
@@ -46,12 +47,25 @@ class UniversalMqttCommandDispatcher(
         val topic = binding.optString("publishTopic", panel.publishTopic).trim()
         require(topic.isNotBlank()) { "Topic publish untuk '${component.componentKey}' belum diatur" }
         require(!topic.contains('+') && !topic.contains('#')) { "Topic publish tidak boleh menggunakan wildcard" }
-        val payload = buildPayload(panel, binding, component, value)
+        val commandId = UUID.randomUUID().toString()
+        val payload = buildPayload(panel, binding, component, value, commandId)
         val qos = binding.optInt("qos", 0)
         require(qos in 0..2) { "QoS perintah harus 0, 1, atau 2" }
         val retained = binding.optBoolean("retained", false)
-        runtime.publish(dashboard.brokerAccountId, topic, payload, qos, retained).getOrThrow()
-        DispatchResult(handled = true, topic = topic, payload = payload)
+        val ackTopic = binding.optString("ackTopic").trim()
+        if (ackTopic.isNotBlank()) {
+            require(!ackTopic.contains('+') && !ackTopic.contains('#')) { "Topic acknowledgement harus spesifik, tanpa wildcard" }
+            val timeoutMs = binding.optLong("ackTimeoutMs", 8_000L)
+            val expectedAck = binding.optString("ackExpected").takeIf { it.isNotBlank() }
+            val ack = runtime.publishAwaitingAck(
+                dashboard.brokerAccountId, topic, payload, ackTopic, commandId,
+                expectedAckPayload = expectedAck, qos = qos, retained = retained, timeoutMs = timeoutMs
+            ).getOrThrow()
+            DispatchResult(true, topic, payload, commandId, "ACKNOWLEDGED: ${ack.payload}")
+        } else {
+            runtime.publish(dashboard.brokerAccountId, topic, payload, qos, retained).getOrThrow()
+            DispatchResult(handled = true, topic = topic, payload = payload, commandId = commandId, acknowledgement = "NOT_CONFIGURED")
+        }
     }
 
     private fun findCommand(commands: JSONArray, componentKey: String): JSONObject? {
@@ -66,7 +80,8 @@ class UniversalMqttCommandDispatcher(
         panel: MqttDashboardPanelEntity,
         binding: JSONObject,
         component: DeviceComponentEntity,
-        value: Any
+        value: Any,
+        commandId: String
     ): String {
         val isOn = when (value) {
             is Boolean -> value
@@ -92,6 +107,7 @@ class UniversalMqttCommandDispatcher(
                 .replace("{{valueJson}}", valueJson)
                 .replace("{{componentKey}}", component.componentKey)
                 .replace("{{timestamp}}", System.currentTimeMillis().toString())
+                .replace("{{commandId}}", commandId)
         }
         val onPayload = binding.optString("payloadOn", panel.payloadOn)
         val offPayload = binding.optString("payloadOff", panel.payloadOff)
