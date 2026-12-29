@@ -1,5 +1,7 @@
 package com.noviahome.multiesp
 
+import com.noviahome.multiesp.ui.automation.AutomationRelayStatus
+
 import android.os.Bundle
 import android.net.Uri
 import android.graphics.Bitmap
