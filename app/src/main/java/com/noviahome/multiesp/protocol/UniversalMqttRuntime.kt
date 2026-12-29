@@ -54,6 +54,18 @@ class UniversalMqttRuntime(
         val detail: String
     )
 
+    /** Bounded, broker-scoped command lifecycle record. MQTT delivery is distinct from device ACK. */
+    data class CommandTrace(
+        val accountId: Long,
+        val commandId: String,
+        val topic: String,
+        val ackTopic: String? = null,
+        val state: String,
+        val createdAt: Long,
+        val updatedAt: Long,
+        val detail: String
+    )
+
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val clients = ConcurrentHashMap<Long, MqttClient>()
     private val desiredSubscriptions = ConcurrentHashMap<Long, Set<String>>()
@@ -86,6 +98,8 @@ class UniversalMqttRuntime(
     val diagnostics: StateFlow<Map<Long, BrokerDiagnostics>> = _diagnostics
     private val _diagnosticEvents = MutableStateFlow<List<DiagnosticEvent>>(emptyList())
     val diagnosticEvents: StateFlow<List<DiagnosticEvent>> = _diagnosticEvents
+    private val _commandTraces = MutableStateFlow<List<CommandTrace>>(emptyList())
+    val commandTraces: StateFlow<List<CommandTrace>> = _commandTraces
 
     /** Connects one account without affecting any other broker session. */
     suspend fun connect(
@@ -144,14 +158,26 @@ class UniversalMqttRuntime(
                         retained = message.isRetained,
                         receivedAt = System.currentTimeMillis()
                     )
-                    pendingAcks.values.firstOrNull { pending ->
-                        pending.accountId == account.id && pending.topic == topic &&
-                            (pending.expectedPayload == null || pending.expectedPayload == item.payload ||
-                                runCatching { org.json.JSONObject(item.payload).optString("commandId") == pending.commandId }.getOrDefault(false))
-                    }?.let { pending ->
-                        pending.deferred.complete(item)
-                        synchronized(stateLock) {
-                            _acknowledgements.value = _acknowledgements.value + (pending.commandId to "ACKNOWLEDGED")
+                    // Prefer an explicit commandId. A static expected payload is accepted only
+                    // when it identifies exactly one pending command on this broker/topic.
+                    val payloadCommandId = runCatching {
+                        org.json.JSONObject(item.payload).optString("commandId").takeIf { it.isNotBlank() }
+                    }.getOrNull()
+                    val pendingForTopic = pendingAcks.values.filter {
+                        it.accountId == account.id && it.topic == topic
+                    }
+                    val correlatedAck = if (payloadCommandId != null) {
+                        pendingForTopic.singleOrNull { it.commandId == payloadCommandId }
+                    } else {
+                        pendingForTopic.filter { it.expectedPayload != null && it.expectedPayload == item.payload }
+                            .singleOrNull()
+                    }
+                    correlatedAck?.let { pending ->
+                        if (pending.deferred.complete(item)) {
+                            updateCommandTrace(pending.commandId, "ACKNOWLEDGED", "Application ACK diterima", item.topic)
+                            synchronized(stateLock) {
+                                _acknowledgements.value = _acknowledgements.value + (pending.commandId to "ACKNOWLEDGED")
+                            }
                         }
                     }
                     synchronized(messageLock) {
@@ -322,6 +348,49 @@ class UniversalMqttRuntime(
         }
     }
 
+    /** Records a command that does not require an application-level ACK. */
+    fun recordCommandResult(
+        accountId: Long,
+        commandId: String,
+        topic: String,
+        state: String,
+        detail: String,
+        ackTopic: String? = null
+    ) {
+        val now = System.currentTimeMillis()
+        synchronized(diagnosticsLock) {
+            val existing = _commandTraces.value.firstOrNull { it.commandId == commandId && it.accountId == accountId }
+            val trace = CommandTrace(accountId, commandId, topic, ackTopic, state,
+                existing?.createdAt ?: now, now, detail)
+            _commandTraces.value = (_commandTraces.value.filterNot {
+                it.accountId == accountId && it.commandId == commandId
+            } + trace).takeLast(MAX_COMMAND_TRACES)
+        }
+        logDiagnostic(accountId, if (state == "FAILED" || state == "TIMEOUT") "ERROR" else "INFO",
+            "COMMAND_$state", topic, detail)
+    }
+
+    private fun updateCommandTrace(commandId: String, state: String, detail: String, topic: String? = null) {
+        synchronized(diagnosticsLock) {
+            val index = _commandTraces.value.indexOfLast { it.commandId == commandId }
+            if (index < 0) return
+            val current = _commandTraces.value[index]
+            // An ACK can arrive on the Paho callback thread before publish() returns.
+            // Never let a late PUBLISHED update downgrade a terminal command state.
+            if (current.state in setOf("ACKNOWLEDGED", "TIMEOUT", "FAILED") &&
+                state !in setOf("ACKNOWLEDGED", "TIMEOUT", "FAILED")) return
+            _commandTraces.value = _commandTraces.value.toMutableList().also { list ->
+                list[index] = current.copy(state = state, updatedAt = System.currentTimeMillis(),
+                    topic = topic ?: current.topic, detail = detail)
+            }
+        }
+        logDiagnostic(currentAccountForCommand(commandId), if (state == "FAILED" || state == "TIMEOUT") "ERROR" else "INFO",
+            "COMMAND_$state", topic, detail)
+    }
+
+    private fun currentAccountForCommand(commandId: String): Long =
+        _commandTraces.value.lastOrNull { it.commandId == commandId }?.accountId ?: -1L
+
     /** Publishes a command and waits for an application-level acknowledgement on ackTopic.
      * MQTT delivery completion alone is not treated as device execution acknowledgement.
      */
@@ -344,6 +413,7 @@ class UniversalMqttRuntime(
             require(client.isConnected) { "Koneksi broker terputus" }
             val pending = PendingAck(accountId, ackTopic, commandId, expectedAckPayload, CompletableDeferred())
             check(pendingAcks.putIfAbsent(commandId, pending) == null) { "Command ID duplikat" }
+            recordCommandResult(accountId, commandId, topic, "WAITING_ACK", "Menunggu acknowledgement perangkat", ackTopic)
             synchronized(stateLock) { _acknowledgements.value = _acknowledgements.value + (commandId to "WAITING_ACK") }
             var temporarySubscription = false
             try {
@@ -356,11 +426,14 @@ class UniversalMqttRuntime(
                     }
                 }
                 publish(accountId, topic, payload, qos, retained).getOrThrow()
+                updateCommandTrace(commandId, "PUBLISHED", "Publish berhasil; menunggu ACK aplikasi", topic)
                 withTimeout(timeoutMs) { pending.deferred.await() }
             } catch (timeout: TimeoutCancellationException) {
+                updateCommandTrace(commandId, "TIMEOUT", "ACK tidak diterima dalam ${timeoutMs} ms", topic)
                 synchronized(stateLock) { _acknowledgements.value = _acknowledgements.value + (commandId to "TIMEOUT") }
                 throw IllegalStateException("Perangkat belum mengirim acknowledgement dalam ${timeoutMs} ms")
             } catch (error: Throwable) {
+                updateCommandTrace(commandId, "FAILED", error.message ?: "Command gagal", topic)
                 synchronized(stateLock) { _acknowledgements.value = _acknowledgements.value + (commandId to "FAILED: ${error.message}") }
                 throw error
             } finally {
@@ -397,6 +470,7 @@ class UniversalMqttRuntime(
         synchronized(diagnosticsLock) {
             _diagnostics.value = _diagnostics.value - accountId
             _diagnosticEvents.value = _diagnosticEvents.value.filterNot { it.accountId == accountId }
+            _commandTraces.value = _commandTraces.value.filterNot { it.accountId == accountId }
         }
         accountLocks.remove(accountId)
     }
@@ -482,5 +556,6 @@ class UniversalMqttRuntime(
         const val MAX_MESSAGES = 500
         const val MAX_DECODED_VALUES = 1000
         const val MAX_DIAGNOSTIC_EVENTS = 300
+        const val MAX_COMMAND_TRACES = 200
     }
 }

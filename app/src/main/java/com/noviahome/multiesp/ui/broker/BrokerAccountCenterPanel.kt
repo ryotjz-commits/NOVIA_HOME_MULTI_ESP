@@ -36,6 +36,7 @@ fun BrokerAccountCenterPanel(
     connectionStates: Map<Long, String>,
     onOpenAccount: (MqttBrokerAccountEntity) -> Unit,
     onManageAccounts: () -> Unit,
+    onImportConfiguration: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -44,9 +45,12 @@ fun BrokerAccountCenterPanel(
                 Text("BROKER ACCOUNT CENTER", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                 Text("Pilih akun MQTT untuk membuka workspace-nya.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            FilledTonalButton(onClick = onManageAccounts) {
-                Icon(Icons.Default.Add, contentDescription = null)
-                Text("Tambah", modifier = Modifier.padding(start = 5.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick = onImportConfiguration) { Text("Import JSON") }
+                FilledTonalButton(onClick = onManageAccounts) {
+                    Icon(Icons.Default.Add, contentDescription = null)
+                    Text("Tambah", modifier = Modifier.padding(start = 5.dp))
+                }
             }
         }
         if (accounts.isEmpty()) {

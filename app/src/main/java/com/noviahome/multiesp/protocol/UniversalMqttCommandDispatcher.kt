@@ -73,6 +73,8 @@ class UniversalMqttCommandDispatcher(
             DispatchResult(true, binding.publishTopic, payload, commandId, "ACKNOWLEDGED: ${ack.payload}")
         } else {
             runtime.publish(brokerAccountId, binding.publishTopic, payload, binding.qos, binding.retained).getOrThrow()
+            runtime.recordCommandResult(brokerAccountId, commandId, binding.publishTopic,
+                "PUBLISHED_UNCONFIRMED", "Publish MQTT berhasil; ACK aplikasi tidak dikonfigurasi")
             DispatchResult(true, binding.publishTopic, payload, commandId, "NOT_CONFIGURED")
         }
     }
@@ -128,6 +130,8 @@ class UniversalMqttCommandDispatcher(
             DispatchResult(true, topic, payload, commandId, "ACKNOWLEDGED: ${ack.payload}")
         } else {
             runtime.publish(dashboard.brokerAccountId, topic, payload, qos, retained).getOrThrow()
+            runtime.recordCommandResult(dashboard.brokerAccountId, commandId, topic,
+                "PUBLISHED_UNCONFIRMED", "Publish MQTT berhasil; ACK aplikasi tidak dikonfigurasi")
             DispatchResult(handled = true, topic = topic, payload = payload, commandId = commandId, acknowledgement = "NOT_CONFIGURED")
         }
     }

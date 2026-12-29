@@ -104,6 +104,7 @@ import com.noviahome.multiesp.ui.broker.BrokerAccountCenterPanel
 import com.noviahome.multiesp.ui.broker.BrokerWorkspaceScreen
 import com.noviahome.multiesp.ui.dashboard.DynamicPanelManagerDialog
 import com.noviahome.multiesp.ui.broker.UniversalMqttRuntimeDialog
+import com.noviahome.multiesp.ui.broker.UniversalConfigurationImportDialog
 import com.noviahome.multiesp.protocol.UniversalMqttRuntime
 import com.noviahome.multiesp.protocol.ComponentMqttBinding
 import com.noviahome.multiesp.protocol.UniversalMqttCommandDispatcher
@@ -366,6 +367,7 @@ fun NoviaApp() {
     val allMqttComponents by appDatabase.deviceComponentDao().observeAll().collectAsState(initial = emptyList())
     val mqttComponentPipeline = remember(componentRepository) { UniversalMqttComponentPipeline(componentRepository) }
     var brokerManagerOpen by remember { mutableStateOf(false) }
+    var configurationImportOpen by remember { mutableStateOf(false) }
     var panelManagerOpen by remember { mutableStateOf(false) }
     var mqttRuntimeOpen by remember { mutableStateOf(false) }
     var brokerWorkspaceOpen by remember { mutableStateOf(false) }
@@ -1069,7 +1071,8 @@ fun NoviaApp() {
                                     selectedBrokerAccountId = account.id
                                     brokerWorkspaceOpen = true
                                 },
-                                onManageAccounts = { brokerManagerOpen = true }
+                                onManageAccounts = { brokerManagerOpen = true },
+                                onImportConfiguration = { configurationImportOpen = true }
                             )
                         }
                     } else if (selectedDevice == null) {
@@ -1214,6 +1217,17 @@ fun NoviaApp() {
                     TextButton(onClick = { devicePendingDelete = null }) {
                         Text("Batal")
                     }
+                }
+            )
+        }
+
+        if (configurationImportOpen) {
+            UniversalConfigurationImportDialog(
+                database = appDatabase,
+                onDismiss = { configurationImportOpen = false },
+                onImported = { result ->
+                    configurationImportOpen = false
+                    Toast.makeText(context, result, Toast.LENGTH_LONG).show()
                 }
             )
         }

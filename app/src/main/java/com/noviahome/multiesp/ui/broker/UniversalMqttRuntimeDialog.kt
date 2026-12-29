@@ -28,6 +28,7 @@ fun UniversalMqttRuntimeDialog(
     val decodedValues by runtime.decodedValues.collectAsState()
     val diagnostics by runtime.diagnostics.collectAsState()
     val diagnosticEvents by runtime.diagnosticEvents.collectAsState()
+    val commandTraces by runtime.commandTraces.collectAsState()
     var dashboardId by remember(dashboards, initialAccountId) { mutableLongStateOf(dashboards.firstOrNull { it.brokerAccountId == initialAccountId }?.id ?: dashboards.firstOrNull()?.id ?: 0L) }
     var busy by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<String?>(null) }
@@ -92,6 +93,19 @@ fun UniversalMqttRuntimeDialog(
                     if (diag.activeTopics.isNotEmpty()) {
                         Text("Topic aktif", style = MaterialTheme.typography.labelMedium)
                         diag.activeTopics.sorted().forEach { topic -> Text("• $topic", style = MaterialTheme.typography.bodySmall) }
+                    }
+                    val recentCommands = commandTraces.filter { it.accountId == account.id }.takeLast(10).asReversed()
+                    if (recentCommands.isNotEmpty()) {
+                        Text("Command lifecycle", style = MaterialTheme.typography.labelMedium)
+                        recentCommands.forEach { command ->
+                            Text("${command.state} · ${command.commandId.take(8)} · ${command.topic}", style = MaterialTheme.typography.labelSmall)
+                            Text(command.detail, style = MaterialTheme.typography.bodySmall,
+                                color = when (command.state) {
+                                    "FAILED", "TIMEOUT" -> MaterialTheme.colorScheme.error
+                                    "ACKNOWLEDGED" -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                })
+                        }
                     }
                     val recentDiagnostics = diagnosticEvents.filter { it.accountId == account.id }.takeLast(12).asReversed()
                     if (recentDiagnostics.isNotEmpty()) {

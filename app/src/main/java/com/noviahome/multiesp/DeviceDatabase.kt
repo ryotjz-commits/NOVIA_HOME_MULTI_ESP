@@ -156,9 +156,14 @@ interface DeviceDao {
 
     @Query("SELECT * FROM esp_devices WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): EspDeviceEntity?
+    @Query("SELECT * FROM esp_devices WHERE brokerAccountId = :accountId AND deviceId = :deviceId LIMIT 1")
+    suspend fun findForBrokerByDeviceId(accountId: Long, deviceId: String): EspDeviceEntity?
 
     @Query("SELECT * FROM esp_devices WHERE brokerAccountId = :accountId ORDER BY name, id")
     fun observeForBroker(accountId: Long): Flow<List<EspDeviceEntity>>
+
+    @Query("SELECT * FROM esp_devices WHERE brokerAccountId = :accountId ORDER BY name, id")
+    suspend fun getForBroker(accountId: Long): List<EspDeviceEntity>
 
     @Query("SELECT * FROM esp_devices WHERE brokerAccountId IS NULL ORDER BY name, id")
     fun observeUnassigned(): Flow<List<EspDeviceEntity>>
@@ -230,6 +235,10 @@ interface MqttBrokerAccountDao {
     @Query("SELECT * FROM mqtt_broker_accounts ORDER BY createdAt, id")
     fun observeAll(): Flow<List<MqttBrokerAccountEntity>>
     @Insert suspend fun insert(item: MqttBrokerAccountEntity): Long
+    @Query("SELECT * FROM mqtt_broker_accounts WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): MqttBrokerAccountEntity?
+    @Query("SELECT * FROM mqtt_broker_accounts WHERE lower(host) = lower(:host) AND port = :port LIMIT 1")
+    suspend fun findByEndpoint(host: String, port: Int): MqttBrokerAccountEntity?
     @Update suspend fun update(item: MqttBrokerAccountEntity)
     @Query("DELETE FROM mqtt_broker_accounts WHERE id = :id") suspend fun delete(id: Long)
 }
