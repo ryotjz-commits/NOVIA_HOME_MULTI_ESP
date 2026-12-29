@@ -24,12 +24,19 @@ fun UniversalMqttRuntimeDialog(
     val scope = rememberCoroutineScope()
     val connections by runtime.connectionStates.collectAsState()
     val messages by runtime.messages.collectAsState()
+    val decodedValues by runtime.decodedValues.collectAsState()
     var dashboardId by remember(dashboards) { mutableLongStateOf(dashboards.firstOrNull()?.id ?: 0L) }
     var busy by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<String?>(null) }
     val dashboard = dashboards.firstOrNull { it.id == dashboardId }
     val account = accounts.firstOrNull { it.id == dashboard?.brokerAccountId }
     val dashboardPanels = panels.filter { it.dashboardId == dashboardId }
+    // A broker may own multiple dashboards; all their subscriptions share one session.
+    val accountDashboardIds = dashboards
+        .filter { it.brokerAccountId == account?.id }
+        .map { it.id }
+        .toSet()
+    val accountPanels = panels.filter { it.dashboardId in accountDashboardIds }
     fun topicMatches(filter: String, topic: String): Boolean {
         val f = filter.split('/')
         val t = topic.split('/')
@@ -61,7 +68,7 @@ fun UniversalMqttRuntimeDialog(
                         Button(enabled = !busy, onClick = {
                             scope.launch {
                                 busy = true
-                                runtime.connect(account, dashboardPanels).onSuccess { feedback = "Broker terhubung; topic subscribe panel telah didaftarkan." }
+                                runtime.connect(account, accountPanels).onSuccess { feedback = "Broker terhubung; topic dari seluruh dashboard akun telah didaftarkan." }
                                     .onFailure { feedback = "Gagal terhubung: ${it.message}" }
                                 busy = false
                             }
@@ -74,12 +81,17 @@ fun UniversalMqttRuntimeDialog(
                 Text("Panel Dashboard", style = MaterialTheme.typography.titleSmall)
                 dashboardPanels.forEach { panel ->
                     val latest = messages.lastOrNull { it.accountId == account?.id && topicMatches(panel.subscribeTopic, it.topic) }
+                    val decoded = decodedValues.lastOrNull { it.accountId == account?.id && it.panelId == panel.id }
                     Card {
                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(panel.panelName, style = MaterialTheme.typography.titleSmall)
                             Text(panel.panelType, style = MaterialTheme.typography.labelSmall)
                             if (panel.subscribeTopic.isNotBlank()) {
                                 Text("RX: ${latest?.payload ?: "Menunggu data dari ${panel.subscribeTopic}"}", style = MaterialTheme.typography.bodySmall)
+                                if (decoded != null) {
+                                    Text("Nilai: ${decoded.componentKey} = ${decoded.value}${decoded.unit}",
+                                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                                }
                             }
                             if (panel.publishTopic.isNotBlank()) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

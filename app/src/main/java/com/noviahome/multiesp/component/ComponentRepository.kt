@@ -5,7 +5,10 @@ import com.noviahome.multiesp.ComponentEventEntity
 import com.noviahome.multiesp.ComponentTelemetryEntity
 import com.noviahome.multiesp.DeviceComponentEntity
 import com.noviahome.multiesp.DeviceDatabase
+import com.noviahome.multiesp.protocol.DecodedMqttValue
 import kotlinx.coroutines.flow.Flow
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** Persistence boundary for the full-manual dynamic component registry. */
 class ComponentRepository(private val database: DeviceDatabase) {
@@ -62,6 +65,36 @@ class ComponentRepository(private val database: DeviceDatabase) {
     }
 
     suspend fun recordTelemetry(item: ComponentTelemetryEntity): Long = telemetry.insert(item)
+
+    /** Persist a decoded MQTT value only when its target component exists and is enabled. */
+    suspend fun recordMqttValue(deviceDbId: Long, value: DecodedMqttValue): Result<Long> = runCatching {
+        database.withTransaction {
+            val component = components.get(deviceDbId, value.componentKey)
+                ?: error("Komponen '${value.componentKey}' belum terdaftar pada perangkat $deviceDbId")
+            check(component.enabled) { "Komponen '${value.componentKey}' sedang dinonaktifkan" }
+            val numeric = when (val raw = value.value) {
+                is Number -> raw.toDouble().takeIf { it.isFinite() }
+                is Boolean -> if (raw) 1.0 else 0.0
+                is String -> raw.trim().toDoubleOrNull()?.takeIf { it.isFinite() }
+                else -> null
+            }
+            val textValue = when (val raw = value.value) {
+                null -> ""
+                is JSONObject -> raw.toString()
+                is JSONArray -> raw.toString()
+                else -> raw.toString()
+            }
+            telemetry.insert(ComponentTelemetryEntity(
+                deviceDbId = deviceDbId,
+                componentKey = component.componentKey,
+                valueNumber = numeric,
+                valueText = textValue,
+                unit = value.unit.ifBlank { component.unit },
+                quality = "GOOD",
+                timestamp = value.receivedAt
+            ))
+        }
+    }
     fun observeTelemetry(deviceDbId: Long, componentKey: String, limit: Int = 100) =
         telemetry.observeRecent(deviceDbId, componentKey, limit.coerceIn(1, 1000))
     suspend fun recordEvent(item: ComponentEventEntity): Long = events.insert(item)

@@ -101,6 +101,7 @@ import com.noviahome.multiesp.ui.broker.BrokerAccountManagerDialog
 import com.noviahome.multiesp.ui.dashboard.DynamicPanelManagerDialog
 import com.noviahome.multiesp.ui.broker.UniversalMqttRuntimeDialog
 import com.noviahome.multiesp.protocol.UniversalMqttRuntime
+import com.noviahome.multiesp.protocol.UniversalMqttComponentPipeline
 import com.noviahome.multiesp.component.ComponentRepository
 import com.noviahome.multiesp.component.ComponentDefinition
 import com.noviahome.multiesp.DeviceComponentEntity
@@ -354,10 +355,30 @@ fun NoviaApp() {
     val brokerAccounts by brokerAccountDao.observeAll().collectAsState(initial = emptyList())
     val brokerDashboards by brokerDashboardDao.observeAll().collectAsState(initial = emptyList())
     val brokerPanels by brokerPanelDao.observeAll().collectAsState(initial = emptyList())
+    val componentRepository = remember(appDatabase) { ComponentRepository(appDatabase) }
+    val mqttComponentPipeline = remember(componentRepository) { UniversalMqttComponentPipeline(componentRepository) }
     var brokerManagerOpen by remember { mutableStateOf(false) }
     var panelManagerOpen by remember { mutableStateOf(false) }
     var mqttRuntimeOpen by remember { mutableStateOf(false) }
-    val universalMqttRuntime = remember { UniversalMqttRuntime() }
+    val universalMqttRuntime = remember(mqttComponentPipeline) {
+        UniversalMqttRuntime(onDecodedValues = { panels, values ->
+            mqttComponentPipeline.process(panels, values)
+        })
+    }
+
+    // Keep each broker's subscription set synchronized with all of its dashboards.
+    // This is account-scoped: editing one dashboard never drops topics from another.
+    LaunchedEffect(brokerAccounts, brokerDashboards, brokerPanels) {
+        brokerAccounts.forEach { account ->
+            val dashboardIds = brokerDashboards
+                .filter { it.brokerAccountId == account.id }
+                .map { it.id }
+                .toSet()
+            val accountPanels = brokerPanels.filter { it.dashboardId in dashboardIds }
+            universalMqttRuntime.updateSubscriptions(account.id, accountPanels)
+        }
+    }
+
     val recentEvents by eventDao.observeRecent().collectAsState(initial = emptyList())
     var showHistory by remember { mutableStateOf(false) }
     val localPrefs = remember { context.getSharedPreferences("local_webview", android.content.Context.MODE_PRIVATE) }
@@ -575,8 +596,7 @@ fun NoviaApp() {
     val powerSnapshots = remember(devices, automationClockNow, powerRefresh) { powerEngine.snapshots(devices, automationClockNow) }
     val powerSessions = remember(powerRefresh, automationClockNow) { powerEngine.recentSessions(12) }
     val selectedDevice = devices.firstOrNull { it.id == selectedDeviceId } ?: devices.firstOrNull()
-    val componentDatabase = remember { DeviceDatabase.getDatabase(context) }
-    val componentRepository = remember(componentDatabase) { ComponentRepository(componentDatabase) }
+    val componentDatabase = appDatabase
     var componentManagerBusy by remember { mutableStateOf(false) }
     val componentFlow = remember(selectedDevice?.id) {
         selectedDevice?.let { componentDatabase.deviceComponentDao().observeEnabledForDevice(it.id) }
@@ -1208,6 +1228,7 @@ fun NoviaApp() {
                 onDeleteAccount = { account ->
                     scope.launch {
                         runCatching {
+                            universalMqttRuntime.removeAccount(account.id)
                             brokerDashboards.filter { it.brokerAccountId == account.id }.forEach { brokerPanelDao.deleteForDashboard(it.id) }
                             brokerDashboardDao.deleteForAccount(account.id)
                             brokerAccountDao.delete(account.id)

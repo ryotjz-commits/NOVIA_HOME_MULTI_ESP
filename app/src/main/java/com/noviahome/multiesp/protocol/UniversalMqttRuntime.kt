@@ -3,7 +3,10 @@ package com.noviahome.multiesp.protocol
 import com.noviahome.multiesp.MqttBrokerAccountEntity
 import com.noviahome.multiesp.MqttDashboardPanelEntity
 import com.noviahome.multiesp.SecureStorage
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
@@ -13,7 +16,9 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /** Generic MQTT transport. It deliberately does not impose N2 topic or payload conventions. */
-class UniversalMqttRuntime {
+class UniversalMqttRuntime(
+    private val onDecodedValues: suspend (List<MqttDashboardPanelEntity>, List<DecodedMqttValue>) -> Unit = { _, _ -> }
+) {
     data class MessageValue(
         val accountId: Long,
         val topic: String,
@@ -22,8 +27,10 @@ class UniversalMqttRuntime {
         val receivedAt: Long
     )
 
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val clients = ConcurrentHashMap<Long, MqttClient>()
     private val desiredSubscriptions = ConcurrentHashMap<Long, Set<String>>()
+    private val panelBindings = ConcurrentHashMap<Long, List<MqttDashboardPanelEntity>>()
     private val activeSubscriptions = ConcurrentHashMap<Long, MutableSet<String>>()
     private val stateLock = Any()
     private val messageLock = Any()
@@ -32,6 +39,8 @@ class UniversalMqttRuntime {
     val connectionStates: StateFlow<Map<Long, String>> = _connectionStates
     private val _messages = MutableStateFlow<List<MessageValue>>(emptyList())
     val messages: StateFlow<List<MessageValue>> = _messages
+    private val _decodedValues = MutableStateFlow<List<DecodedMqttValue>>(emptyList())
+    val decodedValues: StateFlow<List<DecodedMqttValue>> = _decodedValues
 
     /** Connects one account without affecting any other broker session. */
     suspend fun connect(
@@ -44,6 +53,7 @@ class UniversalMqttRuntime {
             val topics = panels.map { it.subscribeTopic.trim() }
                 .filter { it.isNotBlank() }.toSet()
             desiredSubscriptions[account.id] = topics
+            panelBindings[account.id] = panels
 
             disconnectInternal(account.id)
             val host = account.host.trim()
@@ -90,6 +100,15 @@ class UniversalMqttRuntime {
                                 it.accountId == account.id && it.topic == topic
                             } + item
                         ).takeLast(MAX_MESSAGES)
+                        val panels = panelBindings[account.id].orEmpty()
+                        val decoded = panels.flatMap { panel ->
+                            UniversalMqttMessageDecoder.decode(account.id, panel, topic, item.payload, item.receivedAt)
+                        }
+                        if (decoded.isNotEmpty()) {
+                            _decodedValues.value = (_decodedValues.value + decoded).takeLast(MAX_DECODED_VALUES)
+                            // Persistence is deliberately off the Paho callback thread.
+                            ioScope.launch { runCatching { onDecodedValues(panels, decoded) } }
+                        }
                     }
                 }
 
@@ -134,6 +153,7 @@ class UniversalMqttRuntime {
             val topics = panels.map { it.subscribeTopic.trim() }
                 .filter { it.isNotBlank() }.toSet()
             desiredSubscriptions[accountId] = topics
+            panelBindings[accountId] = panels
             val client = clients[accountId] ?: return@runCatching
             require(client.isConnected) { "Broker belum terhubung" }
             synchronizeSubscriptions(client, accountId, topics)
@@ -200,6 +220,18 @@ class UniversalMqttRuntime {
         disconnectInternal(accountId)
     }
 
+    /** Permanently clears a broker session and its in-memory bindings when the account is deleted. */
+    suspend fun removeAccount(accountId: Long) = withContext(Dispatchers.IO) {
+        disconnectInternal(accountId)
+        desiredSubscriptions.remove(accountId)
+        panelBindings.remove(accountId)
+        synchronized(messageLock) {
+            _messages.value = _messages.value.filterNot { it.accountId == accountId }
+            _decodedValues.value = _decodedValues.value.filterNot { it.accountId == accountId }
+        }
+        synchronized(stateLock) { _connectionStates.value = _connectionStates.value - accountId }
+    }
+
     private fun disconnectInternal(accountId: Long) {
         clients.remove(accountId)?.let { client ->
             runCatching { if (client.isConnected) client.disconnect() }
@@ -224,5 +256,6 @@ class UniversalMqttRuntime {
         const val CONNECT_TIMEOUT_SECONDS = 12
         const val KEEP_ALIVE_SECONDS = 30
         const val MAX_MESSAGES = 500
+        const val MAX_DECODED_VALUES = 1000
     }
 }
