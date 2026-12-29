@@ -70,9 +70,11 @@ private fun ManualComponentDialog(
     var type by remember(initial?.id) { mutableStateOf(ComponentType.fromWire(initial?.componentType ?: "SWITCH")) }
     var unit by remember(initial?.id) { mutableStateOf(initial?.unit ?: type.defaultUnit) }
     var writable by remember(initial?.id) { mutableStateOf(initial?.writable ?: type.writableByDefault) }
+    var enabled by remember(initial?.id) { mutableStateOf(initial?.enabled ?: true) }
+    var configJson by remember(initial?.id) { mutableStateOf(initial?.configJson ?: "{}") }
     var channel by remember(initial?.id) { mutableStateOf(initial?.channelIndex?.plus(1)?.toString().orEmpty()) }
     var capabilities by remember(initial?.id) {
-        mutableStateOf(initial?.let { ComponentCapabilityResolver.resolve(it) } ?: ComponentCapabilityResolver.defaultForType(type.wireName))
+        mutableStateOf(initial?.let { ComponentCapabilityResolver.configuredFor(it) } ?: ComponentCapabilityResolver.defaultForType(type.wireName))
     }
     var expanded by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -95,6 +97,10 @@ private fun ManualComponentDialog(
                     Checkbox(checked = writable, onCheckedChange = { writable = it })
                     Text("Dapat dikontrol", modifier = Modifier.padding(top = 12.dp))
                 }
+                Row {
+                    Checkbox(checked = enabled, onCheckedChange = { enabled = it })
+                    Text("Komponen aktif", modifier = Modifier.padding(top = 12.dp))
+                }
                 Text("Tampilkan pada fitur", style = MaterialTheme.typography.labelLarge)
                 ComponentCapability.entries.forEach { capability ->
                     Row {
@@ -104,6 +110,12 @@ private fun ManualComponentDialog(
                         Text(capability.wireName.uppercase(), modifier = Modifier.padding(top = 12.dp))
                     }
                 }
+                OutlinedTextField(
+                    value = configJson, onValueChange = { configJson = it },
+                    label = { Text("Konfigurasi komponen (JSON)") },
+                    supportingText = { Text("Simpan metadata tambahan, misalnya unit, skala, atau konfigurasi hasil impor. Binding MQTT aktif saat dipetakan melalui pipeline/panel broker.") },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 110.dp), minLines = 4, maxLines = 8
+                )
                 Text("Mapping channel menghubungkan komponen ke output perangkat. Capability menentukan tab dinamis tempat komponen ditampilkan.", style = MaterialTheme.typography.bodySmall)
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
@@ -112,7 +124,8 @@ private fun ManualComponentDialog(
             val channelNumber = channel.toIntOrNull()
             val definition = ComponentDefinition(
                 componentKey = key.trim(), type = type, name = name.trim(), unit = unit.trim(), writable = writable,
-                channelIndex = channelNumber?.minus(1),
+                channelIndex = channelNumber?.minus(1), enabled = enabled,
+                configJson = configJson.trim().ifBlank { "{}" },
                 capabilities = capabilities
             )
             error = when {

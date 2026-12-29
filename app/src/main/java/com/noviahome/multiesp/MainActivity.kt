@@ -971,6 +971,25 @@ fun NoviaApp() {
                                 Toast.makeText(context, "${device.name} ditautkan ke ${workspaceAccount.name}", Toast.LENGTH_SHORT).show()
                             }
                         },
+                        componentBusy = componentManagerBusy,
+                        onSaveComponent = { deviceId, existing, definition ->
+                            scope.launch {
+                                componentManagerBusy = true
+                                componentRepository.saveManual(deviceId, existing, definition)
+                                    .onSuccess { Toast.makeText(context, "Komponen ${definition.name} disimpan", Toast.LENGTH_SHORT).show() }
+                                    .onFailure { error -> Toast.makeText(context, "Gagal menyimpan komponen: ${error.message}", Toast.LENGTH_LONG).show() }
+                                componentManagerBusy = false
+                            }
+                        },
+                        onDeleteComponent = { deviceId, component ->
+                            scope.launch {
+                                componentManagerBusy = true
+                                componentRepository.deleteManual(deviceId, component.componentKey)
+                                    .onSuccess { Toast.makeText(context, "Komponen ${component.name} dihapus", Toast.LENGTH_SHORT).show() }
+                                    .onFailure { error -> Toast.makeText(context, "Gagal menghapus komponen: ${error.message}", Toast.LENGTH_LONG).show() }
+                                componentManagerBusy = false
+                            }
+                        },
                         onOpenMqttSettings = { brokerWorkspaceOpen = false; mqttRuntimeOpen = true },
                         onBack = { brokerWorkspaceOpen = false },
                         modifier = Modifier.fillMaxSize().padding(padding)

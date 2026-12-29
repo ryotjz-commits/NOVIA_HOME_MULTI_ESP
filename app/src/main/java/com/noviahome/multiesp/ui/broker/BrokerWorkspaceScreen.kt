@@ -20,6 +20,8 @@ import com.noviahome.multiesp.EspDeviceEntity
 import com.noviahome.multiesp.MqttBrokerAccountEntity
 import com.noviahome.multiesp.component.ComponentCapability
 import com.noviahome.multiesp.component.ComponentCapabilityResolver
+import com.noviahome.multiesp.component.ComponentDefinition
+import com.noviahome.multiesp.ui.component.ComponentRegistryPanel
 
 /** Full-page broker workspace with an in-page device/component detail view. */
 @Composable
@@ -29,6 +31,9 @@ fun BrokerWorkspaceScreen(
     unassignedDevices: List<EspDeviceEntity>,
     components: List<DeviceComponentEntity>,
     onAssign: (EspDeviceEntity) -> Unit,
+    componentBusy: Boolean,
+    onSaveComponent: (Long, DeviceComponentEntity?, ComponentDefinition) -> Unit,
+    onDeleteComponent: (Long, DeviceComponentEntity) -> Unit,
     onOpenMqttSettings: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -67,24 +72,14 @@ fun BrokerWorkspaceScreen(
                         }
                     }
                 }
-                item { Text("COMPONENT REGISTRY", style = MaterialTheme.typography.titleMedium) }
-                if (deviceComponents.isEmpty()) item { Text("Belum ada komponen untuk perangkat ini.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                items(deviceComponents, key = { "component-${it.id}" }) { component ->
-                    val capabilities = ComponentCapabilityResolver.resolve(component)
-                    Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(component.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                                AssistChip(onClick = {}, enabled = false, label = { Text(if (component.enabled) "Aktif" else "Nonaktif") })
-                            }
-                            Text("${component.componentKey} · ${component.componentType}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                                capabilities.forEach { capability ->
-                                    SuggestionChip(onClick = {}, label = { Text(capability.wireName) })
-                                }
-                            }
-                        }
-                    }
+                item {
+                    ComponentRegistryPanel(
+                        components = deviceComponents,
+                        busy = componentBusy,
+                        onSave = { existing, definition -> onSaveComponent(detailDevice.id, existing, definition) },
+                        onDelete = { component -> onDeleteComponent(detailDevice.id, component) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         } else {

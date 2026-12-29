@@ -1,5 +1,7 @@
 package com.noviahome.multiesp.component
 
+import org.json.JSONObject
+
 data class ComponentDefinition(
     val componentKey: String,
     val type: ComponentType,
@@ -22,6 +24,7 @@ data class ComponentDefinition(
         name.length > 80 -> "Nama komponen maksimal 80 karakter"
         minValue != null && maxValue != null && minValue > maxValue -> "Nilai minimum tidak boleh melebihi maksimum"
         channelIndex != null && channelIndex < 0 -> "Indeks channel tidak valid"
+        runCatching { JSONObject(configJson) }.isFailure -> "Konfigurasi komponen harus berupa JSON object yang valid"
         else -> null
     }
 }

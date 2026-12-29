@@ -31,11 +31,13 @@ data class ComponentViewDescriptor(
  * components can participate in any combination of views without schema migrations.
  */
 object ComponentCapabilityResolver {
-    fun resolve(component: DeviceComponentEntity): Set<ComponentCapability> {
-        if (!component.enabled) return emptySet()
+    fun resolve(component: DeviceComponentEntity): Set<ComponentCapability> =
+        if (component.enabled) configuredFor(component) else emptySet()
+
+    /** Returns configured capabilities even when the component is disabled, for editing UI. */
+    fun configuredFor(component: DeviceComponentEntity): Set<ComponentCapability> {
         val explicit = readExplicitCapabilities(component.configJson)
-        if (explicit != null) return explicit
-        return defaultForType(component.componentType)
+        return explicit ?: defaultForType(component.componentType)
     }
 
     fun componentsFor(
