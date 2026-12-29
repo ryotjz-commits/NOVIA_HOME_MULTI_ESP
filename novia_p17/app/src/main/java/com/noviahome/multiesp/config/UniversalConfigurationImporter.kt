@@ -18,7 +18,9 @@ object UniversalConfigurationImporter {
     private const val VERSION = 1
 
     data class Preview(val brokerCount: Int, val deviceCount: Int, val componentCount: Int,
-                       val warnings: List<String>, val errors: List<String>) {
+                       val warnings: List<String>, val errors: List<String>,
+                       val migrationNotes: List<String> = emptyList(),
+                       val conflicts: List<String> = emptyList()) {
         val canApply: Boolean get() = errors.isEmpty()
     }
     private data class BrokerSpec(val key: String, val name: String, val host: String, val port: Int,
@@ -33,15 +35,20 @@ object UniversalConfigurationImporter {
     suspend fun preview(database: DeviceDatabase, source: String): Preview {
         val plan = parse(source)
         val errors = plan.preview.errors.toMutableList()
+        val conflicts = mutableListOf<String>()
         if (errors.isEmpty()) plan.brokers.forEach { broker ->
-            if (database.mqttBrokerAccountDao().findByEndpoint(broker.host, broker.port) != null)
-                errors += "Broker '${broker.key}': endpoint ${broker.host}:${broker.port} sudah terdaftar."
+            if (database.mqttBrokerAccountDao().findByEndpoint(broker.host, broker.port) != null) {
+                val detail = "Broker '${broker.key}': endpoint ${broker.host}:${broker.port} sudah terdaftar."
+                errors += detail
+                conflicts += detail
+            }
         }
-        return plan.preview.copy(errors = errors.distinct())
+        return plan.preview.copy(errors = errors.distinct(), conflicts = conflicts.distinct())
     }
 
     /** Revalidates and writes all imported records in one Room transaction. */
     suspend fun apply(database: DeviceDatabase, source: String): Result<Preview> = runCatching {
+        // Normalize and validate again immediately before the atomic write (TOCTOU guard).
         val plan = parse(source)
         require(plan.preview.canApply) { plan.preview.errors.joinToString("\n") }
         database.withTransaction {
@@ -95,8 +102,35 @@ object UniversalConfigurationImporter {
         val root = runCatching { JSONObject(source) }.getOrElse {
             return Plan(emptyList(), emptyList(), Preview(0, 0, 0, emptyList(), listOf("Dokumen bukan JSON object yang valid.")))
         }
+        val migrationNotes = mutableListOf<String>()
         if (root.optString("schema") != SCHEMA) errors += "Field schema harus '$SCHEMA'."
-        if (root.optInt("version", -1) != VERSION) errors += "Versi schema tidak didukung; versi yang diterima: $VERSION."
+        val sourceVersion = if (root.has("version")) root.optInt("version", -1) else 0
+        if (sourceVersion == 0) {
+            // v0 was the unversioned initial universal JSON shape. Its optional fields
+            // are completed with the same defaults already used by the v1 parser.
+            root.put("version", VERSION)
+            val legacyBrokers = root.optJSONArray("brokers")
+            if (legacyBrokers != null) for (i in 0 until legacyBrokers.length()) {
+                legacyBrokers.optJSONObject(i)?.let { broker ->
+                    if (!broker.has("port")) broker.put("port", 8883)
+                    if (!broker.has("tls")) broker.put("tls", true)
+                    if (!broker.has("username")) broker.put("username", "")
+                    if (!broker.has("clientId")) broker.put("clientId", "")
+                }
+            }
+            val legacyDevices = root.optJSONArray("devices")
+            if (legacyDevices != null) for (i in 0 until legacyDevices.length()) {
+                legacyDevices.optJSONObject(i)?.let { device ->
+                    if (!device.has("name")) device.put("name", device.optString("deviceId"))
+                    if (!device.has("location")) device.put("location", "")
+                    if (!device.has("relayCount")) device.put("relayCount", 0)
+                    if (!device.has("components")) device.put("components", JSONArray())
+                }
+            }
+            migrationNotes += "Schema v0 (tanpa field version) dinormalisasi ke v1; default opsional diterapkan."
+        } else if (sourceVersion != VERSION) {
+            errors += "Versi schema tidak didukung; versi yang diterima: $VERSION (sumber: $sourceVersion)."
+        }
         if (containsCredentialField(root)) errors += "Credential (password/passwordEncrypted) tidak boleh disertakan di bagian mana pun dalam file import. Atur password broker secara manual."
         if (root.has("brokers") && root.opt("brokers") !is JSONArray) errors += "brokers harus berupa array."
         if (root.has("devices") && root.opt("devices") !is JSONArray) errors += "devices harus berupa array."
@@ -118,6 +152,7 @@ object UniversalConfigurationImporter {
             brokers += BrokerSpec(key, name, host, port, o.optString("username"), o.optString("clientId"), o.optBoolean("tls", true))
         }
 
+        val topicOwners = linkedMapOf<String, String>()
         val devices = mutableListOf<DeviceSpec>()
         val deviceKeys = mutableSetOf<String>(); val devicePairs = mutableSetOf<String>()
         val deviceArray = root.optJSONArray("devices") ?: JSONArray()
@@ -143,6 +178,7 @@ object UniversalConfigurationImporter {
                 if (name.isBlank()) errors += "Komponen '$ck': name tidak boleh kosong."
                 if (c.has("config") && c.opt("config") !is JSONObject) errors += "Komponen '$ck': config harus berupa JSON object."
                 val config = c.optJSONObject("config") ?: JSONObject()
+                collectTopicBindings(config, "$key/$ck", topicOwners, warnings)
                 if (config.has("capabilities") && config.opt("capabilities") !is JSONArray) errors += "Komponen '$ck': config.capabilities harus array."
                 if (c.has("capabilities") && c.opt("capabilities") !is JSONArray) errors += "Komponen '$ck': capabilities harus array."
                 c.optJSONArray("capabilities")?.let { caps ->
@@ -184,7 +220,30 @@ object UniversalConfigurationImporter {
         }
         if (brokerArray.length() == 0) warnings += "Tidak ada broker untuk diimpor."
         if (deviceArray.length() == 0) warnings += "Tidak ada device untuk diimpor."
-        return Plan(brokers, devices, Preview(brokers.size, devices.size, devices.sumOf { it.components.size }, warnings, errors.distinct()))
+        return Plan(brokers, devices, Preview(brokers.size, devices.size, devices.sumOf { it.components.size },
+            warnings.distinct(), errors.distinct(), migrationNotes, emptyList()))
+    }
+
+
+    /** Reports duplicate literal MQTT topic bindings without guessing whether shared topics are intentional. */
+    private fun collectTopicBindings(value: Any?, owner: String, owners: MutableMap<String, String>, warnings: MutableList<String>) {
+        when (value) {
+            is JSONObject -> {
+                val keys = value.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val child = value.opt(key)
+                    if (key.contains("topic", ignoreCase = true) && child is String && child.isNotBlank() &&
+                        !child.contains("+") && !child.contains("#") && !child.contains("{")) {
+                        val previous = owners.putIfAbsent(child, owner)
+                        if (previous != null && previous != owner)
+                            warnings += "Topic literal '$child' dipakai oleh $previous dan $owner; pastikan shared-topic memang disengaja."
+                    }
+                    collectTopicBindings(child, owner, owners, warnings)
+                }
+            }
+            is JSONArray -> for (i in 0 until value.length()) collectTopicBindings(value.opt(i), owner, owners, warnings)
+        }
     }
 
     private fun containsCredentialField(value: Any?): Boolean = when (value) {

@@ -44,7 +44,7 @@ fun UniversalConfigurationImportDialog(
         title = { Text("Import konfigurasi universal") },
         text = {
             Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("File JSON dapat dipilih dari HOME atau ditempel di sini. Schema novia-home-universal versi 1. Import membuat akun broker, perangkat, dan komponen baru. Password broker tidak diimpor.", style = MaterialTheme.typography.bodySmall)
+                Text("File JSON dapat dipilih dari HOME atau ditempel di sini. Schema novia-home-universal v1 (termasuk migrasi dokumen v0 tanpa version). Import bersifat additive: membuat broker, perangkat, dan komponen baru. Password broker tidak diimpor.", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(
                     value = source,
                     onValueChange = { source = it; preview = null; message = null },
@@ -63,9 +63,11 @@ fun UniversalConfigurationImportDialog(
                 }) { Text("Validasi & preview") }
                 preview?.let { p ->
                     Text("Preview: ${p.brokerCount} broker · ${p.deviceCount} device · ${p.componentCount} component", style = MaterialTheme.typography.titleSmall)
+                    p.migrationNotes.forEach { Text("Migrasi: $it", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall) }
+                    p.conflicts.forEach { Text("Konflik: $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                     p.warnings.forEach { Text("Peringatan: $it", color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodySmall) }
                     p.errors.forEach { Text("Error: $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                    if (p.canApply) Text("Validasi berhasil. Tidak ada konflik endpoint broker yang ditemukan.", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+                    if (p.canApply) Text("Dry-run validasi berhasil. Belum ada data yang diubah; penerapan akan memakai transaksi database atomik.", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
                 }
                 message?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 if (busy) CircularProgressIndicator()

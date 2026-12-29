@@ -776,16 +776,6 @@ fun NoviaApp() {
                             }
                             Text("MENU UTAMA", modifier = Modifier.padding(start = 28.dp, top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
                             NavigationDrawerItem(
-                                icon = { Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                                label = { Text("Tambah Perangkat ESP", fontWeight = FontWeight.SemiBold) },
-                                selected = false,
-                                onClick = {
-                                    scope.launch { drawerState.close() }
-                                    if (!saving) { editingDevice = null; editorOpen = true }
-                                },
-                                modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                            )
-                            NavigationDrawerItem(
                                 icon = { Icon(Icons.Default.Router, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                                 label = { Text("MQTT Broker & Dashboard", fontWeight = FontWeight.SemiBold) },
                                 selected = brokerManagerOpen,

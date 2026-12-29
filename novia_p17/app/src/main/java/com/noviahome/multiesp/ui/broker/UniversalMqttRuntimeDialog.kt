@@ -11,6 +11,7 @@ import com.noviahome.multiesp.MqttBrokerAccountEntity
 import com.noviahome.multiesp.MqttDashboardEntity
 import com.noviahome.multiesp.MqttDashboardPanelEntity
 import com.noviahome.multiesp.protocol.UniversalMqttRuntime
+import com.noviahome.multiesp.ui.dashboard.PanelTypeIcon
 import kotlinx.coroutines.launch
 
 @Composable
@@ -122,9 +123,16 @@ fun UniversalMqttRuntimeDialog(
                     val latest = messages.lastOrNull { it.accountId == account?.id && topicMatches(panel.subscribeTopic, it.topic) }
                     val decoded = decodedValues.lastOrNull { it.accountId == account?.id && it.panelId == panel.id }
                     Card {
-                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(panel.panelName, style = MaterialTheme.typography.titleSmall)
-                            Text(panel.panelType, style = MaterialTheme.typography.labelSmall)
+                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.primaryContainer) {
+                                    PanelTypeIcon(panel, modifier = Modifier.padding(9.dp))
+                                }
+                                Column {
+                                    Text(panel.panelName, style = MaterialTheme.typography.titleSmall)
+                                    Text(panel.panelType.replace('_', ' '), style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
                             if (panel.subscribeTopic.isNotBlank()) {
                                 Text("RX: ${latest?.payload ?: "Menunggu data dari ${panel.subscribeTopic}"}", style = MaterialTheme.typography.bodySmall)
                                 if (decoded != null) {

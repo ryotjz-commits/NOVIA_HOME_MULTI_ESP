@@ -7,6 +7,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.ui.Alignment
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -84,10 +85,13 @@ fun DynamicPanelManagerDialog(
                 if (selectedPanels.isEmpty()) Text("Belum ada panel. Tekan Tambah Panel untuk membuat panel pertama.", style = MaterialTheme.typography.bodySmall)
                 selectedPanels.forEach { panel ->
                     Card {
-                        Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.primaryContainer) {
+                                PanelTypeIcon(panel, modifier = Modifier.padding(9.dp))
+                            }
                             Column(Modifier.weight(1f)) {
                                 Text(panel.panelName, style = MaterialTheme.typography.titleSmall)
-                                Text("${panel.panelType} · ${panel.publishTopic.ifBlank { "Tanpa publish" }}", style = MaterialTheme.typography.bodySmall)
+                                Text("${panel.panelType.replace('_', ' ')} · ${panel.publishTopic.ifBlank { "Tanpa publish" }}", style = MaterialTheme.typography.bodySmall)
                                 Text("Subscribe: ${panel.subscribeTopic.ifBlank { "Tidak diatur" }}", style = MaterialTheme.typography.bodySmall)
                             }
                             IconButton(onClick = { resetEditor(panel) }) { Icon(Icons.Default.Edit, contentDescription = "Edit panel") }
@@ -110,9 +114,19 @@ fun DynamicPanelManagerDialog(
             text = {
                 Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box {
-                        OutlinedButton(onClick = { typeMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Tipe Panel: $panelType") }
+                        OutlinedButton(onClick = { typeMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                            PanelTypeIcon(panelType)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Tipe Panel: ${panelType.replace('_', ' ')}")
+                        }
                         DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
-                            panelTypes.forEach { type -> DropdownMenuItem(text = { Text(type.replace('_', ' ')) }, onClick = { panelType = type; typeMenu = false }) }
+                            panelTypes.forEach { type ->
+                                DropdownMenuItem(
+                                    text = { Text(type.replace('_', ' ')) },
+                                    leadingIcon = { PanelTypeIcon(type) },
+                                    onClick = { panelType = type; typeMenu = false }
+                                )
+                            }
                         }
                     }
                     OutlinedTextField(panelName, { panelName = it }, label = { Text("Panel name *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
