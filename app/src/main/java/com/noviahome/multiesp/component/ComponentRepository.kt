@@ -7,7 +7,7 @@ import com.noviahome.multiesp.DeviceComponentEntity
 import com.noviahome.multiesp.DeviceDatabase
 import kotlinx.coroutines.flow.Flow
 
-/** Persistence boundary for the hybrid auto-discovery + manual registration model. */
+/** Persistence boundary for the full-manual dynamic component registry. */
 class ComponentRepository(private val database: DeviceDatabase) {
     private val components = database.deviceComponentDao()
     private val telemetry = database.componentTelemetryDao()
@@ -18,6 +18,26 @@ class ComponentRepository(private val database: DeviceDatabase) {
 
     suspend fun addManual(deviceDbId: Long, definition: ComponentDefinition): Result<Long> =
         register(deviceDbId, definition, ComponentRegistrationSource.MANUAL)
+
+    suspend fun saveManual(deviceDbId: Long, existing: DeviceComponentEntity?, definition: ComponentDefinition): Result<Unit> {
+        definition.validate()?.let { return Result.failure(IllegalArgumentException(it)) }
+        return runCatching {
+            if (existing == null) {
+                val inserted = components.insert(definition.toEntity(deviceDbId, ComponentRegistrationSource.MANUAL))
+                check(inserted != -1L) { "ID komponen sudah digunakan" }
+            } else {
+                val current = components.get(deviceDbId, existing.componentKey)
+                    ?: error("Komponen yang akan diedit tidak ditemukan")
+                components.update(definition.toEntity(deviceDbId, ComponentRegistrationSource.MANUAL).copy(
+                    id = current.id, createdAt = current.createdAt, updatedAt = System.currentTimeMillis()
+                ))
+            }
+        }
+    }
+
+    suspend fun deleteManual(deviceDbId: Long, componentKey: String): Result<Unit> = runCatching {
+        components.delete(deviceDbId, componentKey)
+    }
 
     /** Auto-discovery refreshes device-owned metadata but never overwrites manual configuration. */
     suspend fun applyDiscovery(deviceDbId: Long, discovered: List<ComponentDefinition>): Result<Int> {

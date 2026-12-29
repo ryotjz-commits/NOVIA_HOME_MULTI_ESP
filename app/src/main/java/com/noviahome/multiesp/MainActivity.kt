@@ -99,6 +99,7 @@ import com.noviahome.multiesp.ui.component.UniversalComponentRenderer
 import com.noviahome.multiesp.ui.component.ComponentRegistryPanel
 import com.noviahome.multiesp.component.ComponentRepository
 import com.noviahome.multiesp.component.ComponentDefinition
+import com.noviahome.multiesp.DeviceComponentEntity
 import com.noviahome.multiesp.ComponentTelemetryEntity
 import kotlinx.coroutines.flow.collect
 import com.noviahome.multiesp.ui.local.LocalWebViewScreen
@@ -561,8 +562,7 @@ fun NoviaApp() {
     val selectedDevice = devices.firstOrNull { it.id == selectedDeviceId } ?: devices.firstOrNull()
     val componentDatabase = remember { DeviceDatabase.getDatabase(context) }
     val componentRepository = remember(componentDatabase) { ComponentRepository(componentDatabase) }
-    var componentDiscoveryBusy by remember { mutableStateOf(false) }
-    var componentStreamStartedFor by remember { mutableStateOf<Long?>(null) }
+    var componentManagerBusy by remember { mutableStateOf(false) }
     val componentFlow = remember(selectedDevice?.id) {
         selectedDevice?.let { componentDatabase.deviceComponentDao().observeEnabledForDevice(it.id) }
             ?: kotlinx.coroutines.flow.flowOf(emptyList())
@@ -978,58 +978,24 @@ fun NoviaApp() {
                         }
                         item(key = "component-registry-actions-${selectedDevice.id}") {
                             ComponentRegistryPanel(
-                                componentCount = registeredComponents.size,
-                                busy = componentDiscoveryBusy,
-                                onDiscover = {
-                                    if (!componentDiscoveryBusy) scope.launch {
-                                        componentDiscoveryBusy = true
-                                        communication.discoverComponents(selectedDevice)
-                                            .onSuccess { snapshot ->
-                                                componentRepository.applyDiscovery(selectedDevice.id, snapshot.components)
-                                                    .onSuccess { count -> Toast.makeText(context, "Discovery selesai: $count komponen baru", Toast.LENGTH_LONG).show() }
-                                                    .onFailure { error -> Toast.makeText(context, "Gagal menyimpan discovery: ${error.message}", Toast.LENGTH_LONG).show() }
-                                                if (componentStreamStartedFor != selectedDevice.id) {
-                                                    componentStreamStartedFor = selectedDevice.id
-                                                    communication.componentValueUpdates(selectedDevice.id)?.let { stream ->
-                                                        scope.launch {
-                                                            stream.collect { update ->
-                                                                componentRepository.recordTelemetry(ComponentTelemetryEntity(
-                                                                    deviceDbId = selectedDevice.id,
-                                                                    componentKey = update.componentKey,
-                                                                    valueNumber = (update.value as? Number)?.toDouble(),
-                                                                    valueText = update.value?.toString().orEmpty(),
-                                                                    unit = update.unit,
-                                                                    quality = update.quality,
-                                                                    timestamp = update.timestamp
-                                                                ))
-                                                            }
-                                                        }
-                                                    }
-                                                    communication.componentTelemetryUpdates(selectedDevice.id)?.let { stream ->
-                                                        scope.launch {
-                                                            stream.collect { update ->
-                                                                componentRepository.recordTelemetry(ComponentTelemetryEntity(
-                                                                    deviceDbId = selectedDevice.id,
-                                                                    componentKey = update.componentKey,
-                                                                    valueNumber = update.value,
-                                                                    unit = update.unit,
-                                                                    quality = update.quality,
-                                                                    timestamp = update.timestamp
-                                                                ))
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                            .onFailure { error -> Toast.makeText(context, "Discovery gagal: ${error.message}", Toast.LENGTH_LONG).show() }
-                                        componentDiscoveryBusy = false
+                                components = registeredComponents,
+                                busy = componentManagerBusy,
+                                onSave = { existing: DeviceComponentEntity?, definition: ComponentDefinition ->
+                                    scope.launch {
+                                        componentManagerBusy = true
+                                        componentRepository.saveManual(selectedDevice.id, existing, definition)
+                                            .onSuccess { Toast.makeText(context, "Komponen ${definition.name} disimpan", Toast.LENGTH_SHORT).show() }
+                                            .onFailure { error -> Toast.makeText(context, "Gagal menyimpan komponen: ${error.message}", Toast.LENGTH_LONG).show() }
+                                        componentManagerBusy = false
                                     }
                                 },
-                                onManualAdd = { definition: ComponentDefinition ->
+                                onDelete = { component ->
                                     scope.launch {
-                                        componentRepository.addManual(selectedDevice.id, definition)
-                                            .onSuccess { Toast.makeText(context, "Komponen ${definition.name} ditambahkan", Toast.LENGTH_SHORT).show() }
-                                            .onFailure { error -> Toast.makeText(context, "Gagal menambah komponen: ${error.message}", Toast.LENGTH_LONG).show() }
+                                        componentManagerBusy = true
+                                        componentRepository.deleteManual(selectedDevice.id, component.componentKey)
+                                            .onSuccess { Toast.makeText(context, "Komponen ${component.name} dihapus", Toast.LENGTH_SHORT).show() }
+                                            .onFailure { error -> Toast.makeText(context, "Gagal menghapus: ${error.message}", Toast.LENGTH_LONG).show() }
+                                        componentManagerBusy = false
                                     }
                                 }
                             )
@@ -1040,8 +1006,11 @@ fun NoviaApp() {
                                     components = registeredComponents,
                                     latestTelemetry = latestComponentTelemetry,
                                     onWrite = { componentKey, value ->
-                                        scope.launch {
-                                            communication.writeComponent(selectedDevice, componentKey, value)
+                                        val component = registeredComponents.firstOrNull { it.componentKey == componentKey }
+                                        if (component == null) {
+                                            Toast.makeText(context, "Komponen tidak ditemukan di Registry", Toast.LENGTH_LONG).show()
+                                        } else scope.launch {
+                                            communication.writeComponent(selectedDevice, component, value)
                                                 .onFailure { error -> Toast.makeText(context, "Perintah komponen gagal: ${error.message}", Toast.LENGTH_LONG).show() }
                                         }
                                     }

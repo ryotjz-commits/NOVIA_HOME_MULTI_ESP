@@ -1,5 +1,7 @@
 package com.noviahome.multiesp.protocol
 
+import com.noviahome.multiesp.DeviceComponentEntity
+
 import com.noviahome.multiesp.EspDeviceEntity
 import com.noviahome.multiesp.LocalEspCommandClient
 import kotlinx.coroutines.sync.Mutex
@@ -129,9 +131,9 @@ class DeviceCommunicationManager {
             runCatching { (adapterFor(device) as MqttBrokerAdapter).discoverComponents().getOrThrow() }
         }
 
-    suspend fun writeComponent(device: EspDeviceEntity, componentKey: String, value: Any): Result<Unit> =
+    suspend fun writeComponent(device: EspDeviceEntity, component: DeviceComponentEntity, value: Any): Result<Unit> =
         commandLock(device.id).withLock {
-            runCatching { (adapterFor(device) as MqttBrokerAdapter).writeComponent(componentKey, value).getOrThrow() }
+            runCatching { (adapterFor(device) as MqttBrokerAdapter).writeComponent(component, value).getOrThrow() }
         }
 
     fun componentValueUpdates(deviceId: Long): kotlinx.coroutines.flow.SharedFlow<ComponentValueUpdate>? =

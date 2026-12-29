@@ -1,5 +1,7 @@
 package com.noviahome.multiesp.protocol
 
+import com.noviahome.multiesp.DeviceComponentEntity
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -176,18 +178,22 @@ class MqttBrokerAdapter(private val config: DeviceConnectionConfig) : ProtocolAd
         }
     }
 
-    /** Send a typed value to a writable universal component. */
-    suspend fun writeComponent(componentKey: String, value: Any): Result<Unit> = withContext(Dispatchers.IO) {
+    /** Full-manual command: the app registry is authoritative; no capability discovery is required. */
+    suspend fun writeComponent(component: DeviceComponentEntity, value: Any): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            require(componentKey.isNotBlank() && componentKey.length <= 96) { "ID komponen tidak valid" }
-            val capability = capabilitySnapshot?.components?.firstOrNull { it.componentKey == componentKey }
-                ?: error("Komponen '$componentKey' belum ditemukan melalui capability discovery")
-            require(capability.enabled && capability.writable) { "Komponen '$componentKey' tidak dapat dikontrol" }
+            require(component.componentKey.isNotBlank() && component.componentKey.length <= 96) { "ID komponen tidak valid" }
+            require(component.enabled && component.writable) { "Komponen '${component.name}' tidak aktif atau tidak dapat dikontrol" }
             if (value is Number) {
-                capability.minValue?.let { require(value.toDouble() >= it) { "Nilai di bawah batas minimum" } }
-                capability.maxValue?.let { require(value.toDouble() <= it) { "Nilai melebihi batas maksimum" } }
+                component.minValue?.let { require(value.toDouble() >= it) { "Nilai di bawah batas minimum" } }
+                component.maxValue?.let { require(value.toDouble() <= it) { "Nilai melebihi batas maksimum" } }
             }
-            command("component", JSONObject().put("action", "set").put("componentId", componentKey).put("value", value))
+            val payload = JSONObject()
+                .put("action", "set")
+                .put("componentId", component.componentKey)
+                .put("componentType", component.componentType)
+                .put("channelIndex", component.channelIndex ?: JSONObject.NULL)
+                .put("value", value)
+            command("component", payload)
         }
     }
 

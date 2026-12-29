@@ -1,98 +1,107 @@
 package com.noviahome.multiesp.ui.component
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Radar
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.noviahome.multiesp.DeviceComponentEntity
 import com.noviahome.multiesp.component.ComponentDefinition
 import com.noviahome.multiesp.component.ComponentType
 
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+/** Full-manual component manager. Registry is owned by the app, not firmware discovery. */
 @Composable
 fun ComponentRegistryPanel(
-    componentCount: Int,
+    components: List<DeviceComponentEntity>,
     busy: Boolean,
-    onDiscover: () -> Unit,
-    onManualAdd: (ComponentDefinition) -> Unit,
+    onSave: (DeviceComponentEntity?, ComponentDefinition) -> Unit,
+    onDelete: (DeviceComponentEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var editing by remember { mutableStateOf<DeviceComponentEntity?>(null) }
     var dialogOpen by remember { mutableStateOf(false) }
     Card(modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column {
-                    Text("KOMPONEN UNIVERSAL", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                    Text("$componentCount komponen terdaftar", style = MaterialTheme.typography.bodySmall)
-                }
+            Text("COMPONENT MANAGER", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            Text("${components.size} komponen dikonfigurasi manual", style = MaterialTheme.typography.bodySmall)
+            Button(onClick = { editing = null; dialogOpen = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.Add, contentDescription = null)
+                Text("Tambah Komponen", modifier = Modifier.padding(start = 6.dp))
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onDiscover, enabled = !busy, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Default.Radar, contentDescription = null)
-                    Text(if (busy) "Memindai..." else "Auto Discovery", modifier = Modifier.padding(start = 6.dp))
+            components.forEach { component ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(Modifier.weight(1f)) {
+                        Text(component.name, style = MaterialTheme.typography.titleSmall)
+                        Text("${component.componentKey} · ${component.componentType} · ${component.unit.ifBlank { "tanpa satuan" }}", style = MaterialTheme.typography.bodySmall)
+                        Text(if (component.channelIndex != null) "Mapping: CH${component.channelIndex + 1}" else "Mapping hardware belum diatur", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = { editing = component; dialogOpen = true }) { Icon(Icons.Default.Edit, contentDescription = "Edit") }
+                    IconButton(onClick = { onDelete(component) }, enabled = !busy) { Icon(Icons.Default.Delete, contentDescription = "Hapus", tint = MaterialTheme.colorScheme.error) }
                 }
-                OutlinedButton(onClick = { dialogOpen = true }, enabled = !busy, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Default.Add, contentDescription = null)
-                    Text("Tambah Manual", modifier = Modifier.padding(start = 6.dp))
-                }
+                HorizontalDivider()
             }
         }
     }
-    if (dialogOpen) ManualComponentDialog(onDismiss = { dialogOpen = false }, onSave = { definition -> onManualAdd(definition); dialogOpen = false })
+    if (dialogOpen) ManualComponentDialog(
+        initial = editing,
+        onDismiss = { dialogOpen = false },
+        onSave = { definition -> onSave(editing, definition); dialogOpen = false }
+    )
 }
 
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ManualComponentDialog(onDismiss: () -> Unit, onSave: (ComponentDefinition) -> Unit) {
-    var key by remember { mutableStateOf("") }
-    var name by remember { mutableStateOf("") }
-    var type by remember { mutableStateOf(ComponentType.SWITCH) }
-    var unit by remember { mutableStateOf(type.defaultUnit) }
-    var writable by remember { mutableStateOf(type.writableByDefault) }
+private fun ManualComponentDialog(
+    initial: DeviceComponentEntity?,
+    onDismiss: () -> Unit,
+    onSave: (ComponentDefinition) -> Unit
+) {
+    var key by remember(initial?.id) { mutableStateOf(initial?.componentKey.orEmpty()) }
+    var name by remember(initial?.id) { mutableStateOf(initial?.name.orEmpty()) }
+    var type by remember(initial?.id) { mutableStateOf(ComponentType.fromWire(initial?.componentType ?: "SWITCH")) }
+    var unit by remember(initial?.id) { mutableStateOf(initial?.unit ?: type.defaultUnit) }
+    var writable by remember(initial?.id) { mutableStateOf(initial?.writable ?: type.writableByDefault) }
+    var channel by remember(initial?.id) { mutableStateOf(initial?.channelIndex?.plus(1)?.toString().orEmpty()) }
     var expanded by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Tambah Komponen Manual") },
+        title = { Text(if (initial == null) "Tambah Komponen" else "Edit Komponen") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(key, { key = it }, label = { Text("ID komponen") }, singleLine = true)
+            Column(Modifier.heightIn(max = 520.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(key, { key = it }, label = { Text("ID komponen") }, singleLine = true, enabled = initial == null)
                 OutlinedTextField(name, { name = it }, label = { Text("Nama komponen") }, singleLine = true)
-                androidx.compose.material3.ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+                ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
                     OutlinedTextField(value = type.name, onValueChange = {}, readOnly = true, label = { Text("Tipe") }, modifier = Modifier.menuAnchor())
-                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                         ComponentType.entries.forEach { option -> DropdownMenuItem(text = { Text(option.name) }, onClick = { type = option; unit = option.defaultUnit; writable = option.writableByDefault; expanded = false }) }
                     }
                 }
                 OutlinedTextField(unit, { unit = it }, label = { Text("Satuan") }, singleLine = true)
+                OutlinedTextField(channel, { channel = it.filter(Char::isDigit).take(2) }, label = { Text("Channel relay (1–32, opsional)") }, singleLine = true)
                 Row {
-                    androidx.compose.material3.Checkbox(checked = writable, onCheckedChange = { writable = it })
+                    Checkbox(checked = writable, onCheckedChange = { writable = it })
                     Text("Dapat dikontrol", modifier = Modifier.padding(top = 12.dp))
                 }
+                Text("Mapping channel menghubungkan komponen ke output perangkat. Kosongkan untuk sensor atau sumber data eksternal.", style = MaterialTheme.typography.bodySmall)
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = { TextButton(onClick = {
-            val definition = ComponentDefinition(key.trim(), type, name.trim(), unit.trim(), writable)
-            error = definition.validate()
+            val channelNumber = channel.toIntOrNull()
+            val definition = ComponentDefinition(
+                componentKey = key.trim(), type = type, name = name.trim(), unit = unit.trim(), writable = writable,
+                channelIndex = channelNumber?.minus(1)
+            )
+            error = when {
+                definition.validate() != null -> definition.validate()
+                channel.isNotBlank() && (channelNumber == null || channelNumber !in 1..32) -> "Channel harus 1–32"
+                else -> null
+            }
             if (error == null) onSave(definition)
         }) { Text("Simpan") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } }

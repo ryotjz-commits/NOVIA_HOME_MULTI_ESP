@@ -21,6 +21,8 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -40,6 +42,7 @@ fun UniversalComponentRenderer(
 ) {
     if (components.isEmpty()) return
     val telemetryByKey = latestTelemetry.associateBy { it.componentKey }
+    val localSwitchValues = remember(components.map { it.componentKey }) { mutableStateMapOf<String, Boolean>() }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("KOMPONEN PERANGKAT", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
         components.chunked(2).forEach { rowItems ->
@@ -57,10 +60,11 @@ fun UniversalComponentRenderer(
                             Text(component.name, style = MaterialTheme.typography.titleSmall)
                             when (type) {
                                 ComponentType.SWITCH -> {
-                                    val checked = when (raw) { is Boolean -> raw; is Number -> raw.toInt() != 0; is String -> raw.equals("on", true) || raw == "1"; else -> false }
+                                    val reported = when (raw) { is Boolean -> raw; is Number -> raw.toInt() != 0; is String -> raw.equals("on", true) || raw == "1"; else -> false }
+                                    val checked = localSwitchValues[component.componentKey] ?: reported
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                                         Text(if (checked) "ON" else "OFF", style = MaterialTheme.typography.bodyMedium)
-                                        Switch(checked = checked, enabled = component.writable && component.componentKey !in pendingKeys, onCheckedChange = { onWrite(component.componentKey, it) })
+                                        Switch(checked = checked, enabled = component.writable && component.componentKey !in pendingKeys, onCheckedChange = { next -> localSwitchValues[component.componentKey] = next; onWrite(component.componentKey, next) })
                                     }
                                 }
                                 ComponentType.DIMMER -> {
