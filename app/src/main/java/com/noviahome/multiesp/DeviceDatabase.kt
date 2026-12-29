@@ -43,6 +43,79 @@ data class RelayEventEntity(
     val timestamp: Long = System.currentTimeMillis()
 )
 
+
+
+@Entity(tableName = "device_components", indices = [Index("deviceDbId"), Index(value = ["deviceDbId", "componentKey"], unique = true), Index("componentType")])
+data class DeviceComponentEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val deviceDbId: Long,
+    val componentKey: String,
+    val componentType: String,
+    val name: String,
+    val unit: String = "",
+    val writable: Boolean = false,
+    val enabled: Boolean = true,
+    val minValue: Double? = null,
+    val maxValue: Double? = null,
+    val channelIndex: Int? = null,
+    val registrationSource: String = "MANUAL",
+    val configJson: String = "{}",
+    val sortOrder: Int = 0,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "component_telemetry", indices = [Index(value = ["deviceDbId", "componentKey", "timestamp"]), Index("timestamp")])
+data class ComponentTelemetryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val deviceDbId: Long,
+    val componentKey: String,
+    val valueNumber: Double? = null,
+    val valueText: String = "",
+    val unit: String = "",
+    val quality: String = "GOOD",
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "component_events", indices = [Index(value = ["deviceDbId", "componentKey"]), Index("timestamp")])
+data class ComponentEventEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val deviceDbId: Long,
+    val componentKey: String,
+    val eventType: String,
+    val detail: String = "",
+    val source: String = "APP",
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+@Dao
+interface DeviceComponentDao {
+    @Query("SELECT * FROM device_components WHERE deviceDbId = :deviceDbId ORDER BY sortOrder, id")
+    fun observeForDevice(deviceDbId: Long): Flow<List<DeviceComponentEntity>>
+    @Query("SELECT * FROM device_components WHERE deviceDbId = :deviceDbId AND componentKey = :componentKey LIMIT 1")
+    suspend fun get(deviceDbId: Long, componentKey: String): DeviceComponentEntity?
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(item: DeviceComponentEntity): Long
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertAll(items: List<DeviceComponentEntity>): List<Long>
+    @Update suspend fun update(item: DeviceComponentEntity)
+    @Query("DELETE FROM device_components WHERE deviceDbId = :deviceDbId AND componentKey = :componentKey") suspend fun delete(deviceDbId: Long, componentKey: String)
+}
+
+@Dao
+interface ComponentTelemetryDao {
+    @Insert suspend fun insert(item: ComponentTelemetryEntity): Long
+    @Query("SELECT * FROM component_telemetry WHERE deviceDbId = :deviceDbId AND componentKey = :componentKey ORDER BY timestamp DESC LIMIT :limit")
+    fun observeRecent(deviceDbId: Long, componentKey: String, limit: Int = 100): Flow<List<ComponentTelemetryEntity>>
+    @Query("DELETE FROM component_telemetry WHERE timestamp < :before") suspend fun deleteBefore(before: Long)
+}
+
+@Dao
+interface ComponentEventDao {
+    @Insert suspend fun insert(item: ComponentEventEntity): Long
+    @Query("SELECT * FROM component_events WHERE deviceDbId = :deviceDbId ORDER BY timestamp DESC LIMIT :limit")
+    fun observeForDevice(deviceDbId: Long, limit: Int = 300): Flow<List<ComponentEventEntity>>
+    @Query("DELETE FROM component_events WHERE timestamp < :before") suspend fun deleteBefore(before: Long)
+}
+
 @Dao
 interface RelayEventDao {
     @Insert suspend fun insert(event: RelayEventEntity)
@@ -83,14 +156,17 @@ interface DeviceDao {
 }
 
 @Database(
-    entities = [EspDeviceEntity::class, RelayEventEntity::class],
-    version = 4,
+    entities = [EspDeviceEntity::class, RelayEventEntity::class, DeviceComponentEntity::class, ComponentTelemetryEntity::class, ComponentEventEntity::class],
+    version = 5,
     exportSchema = false
 )
 abstract class DeviceDatabase : RoomDatabase() {
 
     abstract fun deviceDao(): DeviceDao
     abstract fun relayEventDao(): RelayEventDao
+    abstract fun deviceComponentDao(): DeviceComponentDao
+    abstract fun componentTelemetryDao(): ComponentTelemetryDao
+    abstract fun componentEventDao(): ComponentEventDao
 
     companion object {
         private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -137,6 +213,33 @@ abstract class DeviceDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS device_components (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, deviceDbId INTEGER NOT NULL, componentKey TEXT NOT NULL, componentType TEXT NOT NULL, name TEXT NOT NULL, unit TEXT NOT NULL, writable INTEGER NOT NULL, enabled INTEGER NOT NULL, minValue REAL, maxValue REAL, channelIndex INTEGER, registrationSource TEXT NOT NULL, configJson TEXT NOT NULL, sortOrder INTEGER NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_device_components_deviceDbId ON device_components(deviceDbId)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_device_components_deviceDbId_componentKey ON device_components(deviceDbId, componentKey)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_device_components_componentType ON device_components(componentType)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS component_telemetry (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, deviceDbId INTEGER NOT NULL, componentKey TEXT NOT NULL, valueNumber REAL, valueText TEXT NOT NULL, unit TEXT NOT NULL, quality TEXT NOT NULL, timestamp INTEGER NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_component_telemetry_deviceDbId_componentKey_timestamp ON component_telemetry(deviceDbId, componentKey, timestamp)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_component_telemetry_timestamp ON component_telemetry(timestamp)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS component_events (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, deviceDbId INTEGER NOT NULL, componentKey TEXT NOT NULL, eventType TEXT NOT NULL, detail TEXT NOT NULL, source TEXT NOT NULL, timestamp INTEGER NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_component_events_deviceDbId_componentKey ON component_events(deviceDbId, componentKey)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_component_events_timestamp ON component_events(timestamp)")
+                // Existing relay configuration is mirrored, not replaced; names remain sourced from relayNames.
+                db.execSQL("""WITH RECURSIVE split(deviceDbId, rest, token, idx, createdAt, relayCount) AS (
+                    SELECT id, substr(coalesce(relayNames, '') || ',', instr(coalesce(relayNames, '') || ',', ',') + 1), trim(substr(coalesce(relayNames, '') || ',', 1, instr(coalesce(relayNames, '') || ',', ',') - 1)), 0, createdAt, min(max(relayCount, 0), 32) FROM esp_devices
+                    UNION ALL
+                    SELECT deviceDbId, substr(rest, instr(rest, ',') + 1), trim(substr(rest, 1, instr(rest, ',') - 1)), idx + 1, createdAt, relayCount
+                    FROM split WHERE idx < relayCount
+                )
+                INSERT OR IGNORE INTO device_components (deviceDbId, componentKey, componentType, name, unit, writable, enabled, minValue, maxValue, channelIndex, registrationSource, configJson, sortOrder, createdAt, updatedAt)
+                SELECT deviceDbId, 'relay_' || (idx + 1), 'SWITCH',
+                    CASE WHEN token = '' THEN 'Relay ' || (idx + 1) ELSE token END,
+                    '', 1, 1, NULL, NULL, idx, 'LEGACY_MIGRATION', '{}', idx, createdAt, createdAt
+                FROM split WHERE idx < relayCount""")
+            }
+        }
+
         @Volatile
         private var INSTANCE: DeviceDatabase? = null
 
@@ -146,7 +249,7 @@ abstract class DeviceDatabase : RoomDatabase() {
                     context.applicationContext,
                     DeviceDatabase::class.java,
                     "novia_multi_esp.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build()
 
                 INSTANCE = instance
                 instance

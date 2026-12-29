@@ -1,0 +1,64 @@
+package com.noviahome.multiesp.component
+
+import androidx.room.withTransaction
+import com.noviahome.multiesp.ComponentEventEntity
+import com.noviahome.multiesp.ComponentTelemetryEntity
+import com.noviahome.multiesp.DeviceComponentEntity
+import com.noviahome.multiesp.DeviceDatabase
+import kotlinx.coroutines.flow.Flow
+
+/** Persistence boundary for the hybrid auto-discovery + manual registration model. */
+class ComponentRepository(private val database: DeviceDatabase) {
+    private val components = database.deviceComponentDao()
+    private val telemetry = database.componentTelemetryDao()
+    private val events = database.componentEventDao()
+
+    fun observeComponents(deviceDbId: Long): Flow<List<DeviceComponentEntity>> =
+        components.observeForDevice(deviceDbId)
+
+    suspend fun addManual(deviceDbId: Long, definition: ComponentDefinition): Result<Long> =
+        register(deviceDbId, definition, ComponentRegistrationSource.MANUAL)
+
+    /** Auto-discovery refreshes device-owned metadata but never overwrites manual configuration. */
+    suspend fun applyDiscovery(deviceDbId: Long, discovered: List<ComponentDefinition>): Result<Int> {
+        val invalid = discovered.firstOrNull { it.validate() != null }
+        if (invalid != null) return Result.failure(IllegalArgumentException(invalid.validate()))
+        return runCatching {
+            database.withTransaction {
+                var inserted = 0
+                discovered.distinctBy { it.componentKey }.forEach { item ->
+                    val existing = components.get(deviceDbId, item.componentKey)
+                    if (existing == null) {
+                        val id = components.insert(item.toEntity(deviceDbId, ComponentRegistrationSource.AUTO_DISCOVERY))
+                        if (id != -1L) inserted++
+                    } else if (existing.registrationSource == ComponentRegistrationSource.AUTO_DISCOVERY.wireName ||
+                        existing.registrationSource == ComponentRegistrationSource.LEGACY_MIGRATION.wireName) {
+                        components.update(item.toEntity(deviceDbId, ComponentRegistrationSource.AUTO_DISCOVERY).copy(id = existing.id, createdAt = existing.createdAt))
+                    }
+                }
+                inserted
+            }
+        }
+    }
+
+    suspend fun recordTelemetry(item: ComponentTelemetryEntity): Long = telemetry.insert(item)
+    fun observeTelemetry(deviceDbId: Long, componentKey: String, limit: Int = 100) =
+        telemetry.observeRecent(deviceDbId, componentKey, limit.coerceIn(1, 1000))
+    suspend fun recordEvent(item: ComponentEventEntity): Long = events.insert(item)
+    fun observeEvents(deviceDbId: Long, limit: Int = 300) =
+        events.observeForDevice(deviceDbId, limit.coerceIn(1, 1000))
+
+    private suspend fun register(deviceDbId: Long, definition: ComponentDefinition, source: ComponentRegistrationSource): Result<Long> {
+        definition.validate()?.let { return Result.failure(IllegalArgumentException(it)) }
+        return runCatching { components.insert(definition.toEntity(deviceDbId, source)) }
+            .mapCatching { id -> if (id == -1L) throw IllegalStateException("ID komponen sudah terdaftar") else id }
+    }
+
+    private fun ComponentDefinition.toEntity(deviceDbId: Long, source: ComponentRegistrationSource) =
+        DeviceComponentEntity(
+            deviceDbId = deviceDbId, componentKey = componentKey, componentType = type.wireName,
+            name = name, unit = unit, writable = writable, enabled = enabled,
+            minValue = minValue, maxValue = maxValue, channelIndex = channelIndex,
+            registrationSource = source.wireName, configJson = configJson, sortOrder = sortOrder
+        )
+}
