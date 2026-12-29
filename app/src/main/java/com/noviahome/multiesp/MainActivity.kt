@@ -101,6 +101,7 @@ import com.noviahome.multiesp.ui.broker.BrokerAccountManagerDialog
 import com.noviahome.multiesp.ui.dashboard.DynamicPanelManagerDialog
 import com.noviahome.multiesp.ui.broker.UniversalMqttRuntimeDialog
 import com.noviahome.multiesp.protocol.UniversalMqttRuntime
+import com.noviahome.multiesp.protocol.UniversalMqttCommandDispatcher
 import com.noviahome.multiesp.protocol.UniversalMqttComponentPipeline
 import com.noviahome.multiesp.component.ComponentRepository
 import com.noviahome.multiesp.component.ComponentDefinition
@@ -364,6 +365,9 @@ fun NoviaApp() {
         UniversalMqttRuntime(onDecodedValues = { panels, values ->
             mqttComponentPipeline.process(panels, values)
         })
+    }
+    val mqttCommandDispatcher = remember(universalMqttRuntime) {
+        UniversalMqttCommandDispatcher(universalMqttRuntime)
     }
 
     // Keep each broker's subscription set synchronized with all of its dashboards.
@@ -1066,8 +1070,20 @@ fun NoviaApp() {
                                         if (component == null) {
                                             Toast.makeText(context, "Komponen tidak ditemukan di Registry", Toast.LENGTH_LONG).show()
                                         } else scope.launch {
-                                            communication.writeComponent(selectedDevice, component, value)
-                                                .onFailure { error -> Toast.makeText(context, "Perintah komponen gagal: ${error.message}", Toast.LENGTH_LONG).show() }
+                                            val mqttDispatch = mqttCommandDispatcher.dispatch(
+                                                component = component,
+                                                value = value,
+                                                dashboards = brokerDashboards,
+                                                panels = brokerPanels
+                                            )
+                                            mqttDispatch.onFailure { error ->
+                                                Toast.makeText(context, "Perintah MQTT gagal: ${error.message}", Toast.LENGTH_LONG).show()
+                                            }.onSuccess { result ->
+                                                if (!result.handled) {
+                                                    communication.writeComponent(selectedDevice, component, value)
+                                                        .onFailure { error -> Toast.makeText(context, "Perintah komponen gagal: ${error.message}", Toast.LENGTH_LONG).show() }
+                                                }
+                                            }
                                         }
                                     }
                                 )

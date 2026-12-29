@@ -21,8 +21,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -42,7 +40,6 @@ fun UniversalComponentRenderer(
 ) {
     if (components.isEmpty()) return
     val telemetryByKey = latestTelemetry.associateBy { it.componentKey }
-    val localSwitchValues = remember(components.map { it.componentKey }) { mutableStateMapOf<String, Boolean>() }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("KOMPONEN PERANGKAT", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
         components.chunked(2).forEach { rowItems ->
@@ -61,16 +58,18 @@ fun UniversalComponentRenderer(
                             when (type) {
                                 ComponentType.SWITCH -> {
                                     val reported = when (raw) { is Boolean -> raw; is Number -> raw.toInt() != 0; is String -> raw.equals("on", true) || raw == "1"; else -> false }
-                                    val checked = localSwitchValues[component.componentKey] ?: reported
+                                    val checked = reported
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                                         Text(if (checked) "ON" else "OFF", style = MaterialTheme.typography.bodyMedium)
-                                        Switch(checked = checked, enabled = component.writable && component.componentKey !in pendingKeys, onCheckedChange = { next -> localSwitchValues[component.componentKey] = next; onWrite(component.componentKey, next) })
+                                        Switch(checked = checked, enabled = component.writable && component.componentKey !in pendingKeys, onCheckedChange = { next -> onWrite(component.componentKey, next) })
                                     }
                                 }
                                 ComponentType.DIMMER -> {
                                     val number = (raw as? Number)?.toFloat() ?: raw?.toString()?.toFloatOrNull() ?: 0f
                                     Text("${number.toInt()} ${component.unit.ifBlank { "%" }}")
-                                    Slider(value = number.coerceIn((component.minValue ?: 0.0).toFloat(), (component.maxValue ?: 100.0).toFloat()), onValueChange = { onWrite(component.componentKey, it.toDouble()) }, enabled = component.writable && component.componentKey !in pendingKeys, valueRange = (component.minValue ?: 0.0).toFloat()..(component.maxValue ?: 100.0).toFloat())
+                                    val min = (component.minValue ?: 0.0).toFloat()
+                                    val max = (component.maxValue ?: 100.0).toFloat().takeIf { it > min } ?: (min + 1f)
+                                    Slider(value = number.coerceIn(min, max), onValueChange = { onWrite(component.componentKey, it.toDouble()) }, enabled = component.writable && component.componentKey !in pendingKeys, valueRange = min..max)
                                 }
                                 else -> {
                                     val display = when (raw) { is Number -> String.format(java.util.Locale.getDefault(), "%.1f", raw.toDouble()); null -> "—"; else -> raw.toString() }
