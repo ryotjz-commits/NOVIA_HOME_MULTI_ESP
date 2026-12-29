@@ -1,6 +1,8 @@
 package com.noviahome.multiesp.ui.component
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
@@ -72,7 +74,7 @@ private fun ManualComponentDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial == null) "Tambah Komponen" else "Edit Komponen") },
         text = {
-            Column(Modifier.heightIn(max = 520.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(key, { key = it }, label = { Text("ID komponen") }, singleLine = true, enabled = initial == null)
                 OutlinedTextField(name, { name = it }, label = { Text("Nama komponen") }, singleLine = true)
                 ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
