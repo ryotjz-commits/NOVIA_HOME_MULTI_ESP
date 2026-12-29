@@ -94,6 +94,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.noviahome.multiesp.*
 import com.noviahome.multiesp.protocol.DeviceCommunicationManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
