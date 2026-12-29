@@ -105,6 +105,7 @@ import com.noviahome.multiesp.ui.broker.BrokerWorkspaceScreen
 import com.noviahome.multiesp.ui.dashboard.DynamicPanelManagerDialog
 import com.noviahome.multiesp.ui.broker.UniversalMqttRuntimeDialog
 import com.noviahome.multiesp.ui.broker.UniversalConfigurationImportDialog
+import com.noviahome.multiesp.config.UniversalConfigurationExporter
 import com.noviahome.multiesp.protocol.UniversalMqttRuntime
 import com.noviahome.multiesp.protocol.ComponentMqttBinding
 import com.noviahome.multiesp.protocol.UniversalMqttCommandDispatcher
@@ -121,6 +122,8 @@ import com.noviahome.multiesp.ui.energy.PowerMonitorPanel
 import com.noviahome.multiesp.ui.automation.AutomationPanel
 import com.noviahome.multiesp.ui.history.HistoryDialog
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.text.DateFormat
@@ -368,10 +371,56 @@ fun NoviaApp() {
     val mqttComponentPipeline = remember(componentRepository) { UniversalMqttComponentPipeline(componentRepository) }
     var brokerManagerOpen by remember { mutableStateOf(false) }
     var configurationImportOpen by remember { mutableStateOf(false) }
+    var configurationImportSource by remember { mutableStateOf("") }
+    var pendingConfigurationExport by remember { mutableStateOf<String?>(null) }
     var panelManagerOpen by remember { mutableStateOf(false) }
     var mqttRuntimeOpen by remember { mutableStateOf(false) }
     var brokerWorkspaceOpen by remember { mutableStateOf(false) }
     var selectedBrokerAccountId by remember { mutableStateOf<Long?>(null) }
+    val importDocumentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader ->
+                        val out = StringBuilder()
+                        val buffer = CharArray(8192)
+                        var total = 0
+                        while (true) {
+                            val count = reader.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            require(total <= 1_000_000) { "File JSON melebihi batas 1 MB" }
+                            out.append(buffer, 0, count)
+                        }
+                        out.toString()
+                    } ?: error("File tidak dapat dibaca")
+                }
+            }
+            result.onSuccess { content ->
+                configurationImportSource = content
+                configurationImportOpen = true
+            }.onFailure { error ->
+                Toast.makeText(context, "Gagal membaca JSON: ${error.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    val exportDocumentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val content = pendingConfigurationExport
+        if (uri != null && content != null) scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(content) }
+                        ?: error("File tujuan tidak dapat ditulis")
+                }
+            }
+            result.onSuccess {
+                Toast.makeText(context, "Export JSON berhasil disimpan", Toast.LENGTH_LONG).show()
+            }.onFailure { error ->
+                Toast.makeText(context, "Export gagal: ${error.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+        pendingConfigurationExport = null
+    }
     val mqttRuntimeHolder = remember { java.util.concurrent.atomic.AtomicReference<UniversalMqttRuntime?>(null) }
     val universalMqttRuntime = remember(mqttComponentPipeline) {
         UniversalMqttRuntime(onDecodedValues = { panels, values ->
@@ -1072,7 +1121,17 @@ fun NoviaApp() {
                                     brokerWorkspaceOpen = true
                                 },
                                 onManageAccounts = { brokerManagerOpen = true },
-                                onImportConfiguration = { configurationImportOpen = true }
+                                onImportConfiguration = { importDocumentLauncher.launch(arrayOf("application/json", "text/json", "text/plain")) },
+                                onExportConfiguration = { account ->
+                                    scope.launch {
+                                        runCatching { UniversalConfigurationExporter.exportBroker(appDatabase, account.id) }
+                                            .onSuccess { json ->
+                                                pendingConfigurationExport = json
+                                                exportDocumentLauncher.launch("novia_${account.name.replace(Regex("[^A-Za-z0-9_-]"), "_")}_config.json")
+                                            }
+                                            .onFailure { error -> Toast.makeText(context, "Export gagal: ${error.message}", Toast.LENGTH_LONG).show() }
+                                    }
+                                }
                             )
                         }
                     } else if (selectedDevice == null) {
@@ -1224,9 +1283,11 @@ fun NoviaApp() {
         if (configurationImportOpen) {
             UniversalConfigurationImportDialog(
                 database = appDatabase,
-                onDismiss = { configurationImportOpen = false },
+                onDismiss = { configurationImportOpen = false; configurationImportSource = "" },
+                initialSource = configurationImportSource,
                 onImported = { result ->
                     configurationImportOpen = false
+                    configurationImportSource = ""
                     Toast.makeText(context, result, Toast.LENGTH_LONG).show()
                 }
             )

@@ -89,6 +89,9 @@ object UniversalConfigurationImporter {
     private fun parse(source: String): Plan {
         val errors = mutableListOf<String>()
         val warnings = mutableListOf<String>()
+        if (source.length > 1_000_000) {
+            return Plan(emptyList(), emptyList(), Preview(0, 0, 0, emptyList(), listOf("Ukuran konfigurasi melebihi batas 1 MB.")))
+        }
         val root = runCatching { JSONObject(source) }.getOrElse {
             return Plan(emptyList(), emptyList(), Preview(0, 0, 0, emptyList(), listOf("Dokumen bukan JSON object yang valid.")))
         }
@@ -109,7 +112,7 @@ object UniversalConfigurationImporter {
             val host = o.optString("host").trim(); val port = o.optInt("port", 8883)
             if (!validKey(key)) errors += "brokers[$i].key tidak valid."
             if (!brokerKeys.add(key)) errors += "Broker key duplikat '$key'."
-            if (name.isBlank() || host.isBlank() || host.any(Char::isWhitespace)) errors += "Broker '$key' membutuhkan name dan host valid."
+            if (name.isBlank() || host.isBlank() || host.any { it.isWhitespace() }) errors += "Broker '$key' membutuhkan name dan host valid."
             if (port !in 1..65535) errors += "Broker '$key' port harus 1..65535."
             if (!brokerEndpoints.add("${host.lowercase()}:$port")) errors += "Endpoint broker '$host:$port' duplikat dalam file."
             brokers += BrokerSpec(key, name, host, port, o.optString("username"), o.optString("clientId"), o.optBoolean("tls", true))
@@ -140,6 +143,8 @@ object UniversalConfigurationImporter {
                 if (name.isBlank()) errors += "Komponen '$ck': name tidak boleh kosong."
                 if (c.has("config") && c.opt("config") !is JSONObject) errors += "Komponen '$ck': config harus berupa JSON object."
                 val config = c.optJSONObject("config") ?: JSONObject()
+                if (config.has("capabilities") && config.opt("capabilities") !is JSONArray) errors += "Komponen '$ck': config.capabilities harus array."
+                if (c.has("capabilities") && c.opt("capabilities") !is JSONArray) errors += "Komponen '$ck': capabilities harus array."
                 c.optJSONArray("capabilities")?.let { caps ->
                     val normalized = JSONArray(); val seenCaps = mutableSetOf<String>()
                     for (k in 0 until caps.length()) {

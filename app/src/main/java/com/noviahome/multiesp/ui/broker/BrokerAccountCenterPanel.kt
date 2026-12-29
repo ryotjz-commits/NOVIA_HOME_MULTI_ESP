@@ -37,6 +37,7 @@ fun BrokerAccountCenterPanel(
     onOpenAccount: (MqttBrokerAccountEntity) -> Unit,
     onManageAccounts: () -> Unit,
     onImportConfiguration: () -> Unit,
+    onExportConfiguration: (MqttBrokerAccountEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -85,7 +86,10 @@ fun BrokerAccountCenterPanel(
                             Text(if (connected) "CONNECTED" else status, style = MaterialTheme.typography.labelSmall, color = if (connected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Text("${accountDashboards.size} workspace · $panelCount binding/panel", style = MaterialTheme.typography.bodySmall)
-                        Text("Buka workspace →", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Buka workspace →", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                            OutlinedButton(onClick = { onExportConfiguration(account) }) { Text("Export JSON") }
+                        }
                     }
                 }
             }

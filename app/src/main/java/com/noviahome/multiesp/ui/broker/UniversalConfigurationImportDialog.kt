@@ -30,9 +30,10 @@ import kotlinx.coroutines.launch
 fun UniversalConfigurationImportDialog(
     database: DeviceDatabase,
     onDismiss: () -> Unit,
-    onImported: (String) -> Unit
+    onImported: (String) -> Unit,
+    initialSource: String = ""
 ) {
-    var source by remember { mutableStateOf("") }
+    var source by remember(initialSource) { mutableStateOf(initialSource) }
     var preview by remember { mutableStateOf<UniversalConfigurationImporter.Preview?>(null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -43,7 +44,7 @@ fun UniversalConfigurationImportDialog(
         title = { Text("Import konfigurasi universal") },
         text = {
             Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Tempel JSON schema novia-home-universal versi 1. Import membuat akun broker, perangkat, dan komponen baru. Password broker tidak diimpor.", style = MaterialTheme.typography.bodySmall)
+                Text("File JSON dapat dipilih dari HOME atau ditempel di sini. Schema novia-home-universal versi 1. Import membuat akun broker, perangkat, dan komponen baru. Password broker tidak diimpor.", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(
                     value = source,
                     onValueChange = { source = it; preview = null; message = null },
