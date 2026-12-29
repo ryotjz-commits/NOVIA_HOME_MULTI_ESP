@@ -13,6 +13,70 @@ class UniversalMqttCommandDispatcher(
 ) {
     data class DispatchResult(val handled: Boolean, val topic: String? = null, val payload: String? = null, val commandId: String? = null, val acknowledgement: String? = null)
 
+    /** Dispatches using the component's own configJson.mqtt contract (P11). */
+    suspend fun dispatchComponentBinding(
+        component: DeviceComponentEntity,
+        brokerAccountId: Long,
+        value: Any
+    ): Result<DispatchResult> = runCatching {
+        require(component.enabled) { "Komponen sedang dinonaktifkan" }
+        require(component.writable) { "Komponen '${component.name}' hanya dapat dibaca" }
+        val binding = ComponentMqttBinding.outbound(component)
+            ?: return@runCatching DispatchResult(handled = false)
+        val commandId = UUID.randomUUID().toString()
+        val isOn = when (value) {
+            is Boolean -> value
+            is Number -> value.toDouble() != 0.0
+            is String -> value.equals("on", true) || value.equals("true", true) || value == "1"
+            else -> false
+        }
+        val scalar = when (value) {
+            is Boolean -> value.toString()
+            is Number -> value.toString()
+            else -> value.toString()
+        }
+        val valueJson = when (value) {
+            is Boolean, is Number -> scalar
+            else -> JSONObject.quote(scalar)
+        }
+        val payload = when {
+            binding.payloadTemplate.isNotBlank() -> binding.payloadTemplate
+                .replace("{{value}}", scalar)
+                .replace("{{valueJson}}", valueJson)
+                .replace("{{componentKey}}", component.componentKey)
+                .replace("{{timestamp}}", System.currentTimeMillis().toString())
+                .replace("{{commandId}}", commandId)
+            (value is Boolean || component.componentType.equals("SWITCH", true)) &&
+                (if (isOn) binding.payloadOn else binding.payloadOff).isNotBlank() ->
+                if (isOn) binding.payloadOn else binding.payloadOff
+            else -> when (binding.payloadFormat) {
+                "JSON" -> JSONObject().put("componentKey", component.componentKey)
+                    .put("value", when (value) {
+                        is Boolean -> value
+                        is Number -> value
+                        else -> value.toString()
+                    }).put("commandId", commandId).toString()
+                "NUMBER", "NUMERIC" -> (value as? Number)?.toString()
+                    ?: value.toString().toDoubleOrNull()?.toString()
+                    ?: error("Payload numerik membutuhkan nilai angka")
+                "BOOLEAN" -> isOn.toString()
+                "TEXT", "RAW" -> scalar
+                else -> error("Format payload '${binding.payloadFormat}' tidak didukung")
+            }
+        }
+        if (binding.ackTopic.isNotBlank()) {
+            val ack = runtime.publishAwaitingAck(
+                brokerAccountId, binding.publishTopic, payload, binding.ackTopic, commandId,
+                expectedAckPayload = binding.ackExpected.takeIf { it.isNotBlank() },
+                qos = binding.qos, retained = binding.retained, timeoutMs = binding.ackTimeoutMs
+            ).getOrThrow()
+            DispatchResult(true, binding.publishTopic, payload, commandId, "ACKNOWLEDGED: ${ack.payload}")
+        } else {
+            runtime.publish(brokerAccountId, binding.publishTopic, payload, binding.qos, binding.retained).getOrThrow()
+            DispatchResult(true, binding.publishTopic, payload, commandId, "NOT_CONFIGURED")
+        }
+    }
+
     /**
      * Panel configJson command contract:
      * { "deviceDbId": 7, "commands": [{ "componentKey":"lamp", "publishTopic":"home/lamp/set",

@@ -100,6 +100,8 @@ interface DeviceComponentDao {
 
     @Query("SELECT COUNT(*) FROM device_components c INNER JOIN esp_devices d ON d.id = c.deviceDbId WHERE d.brokerAccountId = :accountId AND c.enabled = 1")
     suspend fun countEnabledForBroker(accountId: Long): Int
+    @Query("SELECT * FROM device_components WHERE deviceDbId = :deviceDbId ORDER BY sortOrder, id")
+    suspend fun getForDevice(deviceDbId: Long): List<DeviceComponentEntity>
     @Query("SELECT * FROM device_components WHERE deviceDbId = :deviceDbId AND componentKey = :componentKey LIMIT 1")
     suspend fun get(deviceDbId: Long, componentKey: String): DeviceComponentEntity?
     @Query("SELECT * FROM device_components WHERE deviceDbId = :deviceDbId AND enabled = 1 ORDER BY sortOrder, id")

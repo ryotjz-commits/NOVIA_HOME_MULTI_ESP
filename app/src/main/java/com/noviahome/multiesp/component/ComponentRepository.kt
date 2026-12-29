@@ -15,6 +15,7 @@ class ComponentRepository(private val database: DeviceDatabase) {
     private val components = database.deviceComponentDao()
     private val telemetry = database.componentTelemetryDao()
     private val events = database.componentEventDao()
+    private val devices = database.deviceDao()
 
     fun observeComponents(deviceDbId: Long): Flow<List<DeviceComponentEntity>> =
         components.observeForDevice(deviceDbId)
@@ -25,6 +26,9 @@ class ComponentRepository(private val database: DeviceDatabase) {
 
     suspend fun countEnabledForBroker(accountId: Long): Int =
         components.countEnabledForBroker(accountId)
+
+    suspend fun getForDevice(deviceDbId: Long): List<DeviceComponentEntity> =
+        components.getForDevice(deviceDbId)
 
     suspend fun addManual(deviceDbId: Long, definition: ComponentDefinition): Result<Long> =
         register(deviceDbId, definition, ComponentRegistrationSource.MANUAL)
@@ -73,9 +77,13 @@ class ComponentRepository(private val database: DeviceDatabase) {
 
     suspend fun recordTelemetry(item: ComponentTelemetryEntity): Long = telemetry.insert(item)
 
-    /** Persist a decoded MQTT value only when its target component exists and is enabled. */
-    suspend fun recordMqttValue(deviceDbId: Long, value: DecodedMqttValue): Result<Long> = runCatching {
+    /** Persist only when the MQTT account owns the target device and component. */
+    suspend fun recordMqttValue(accountId: Long, deviceDbId: Long, value: DecodedMqttValue): Result<Long> = runCatching {
         database.withTransaction {
+            val owner = devices.getById(deviceDbId) ?: error("Perangkat tujuan tidak ditemukan")
+            check(owner.brokerAccountId == accountId) {
+                "Binding MQTT ditolak: perangkat bukan milik broker account $accountId"
+            }
             val component = components.get(deviceDbId, value.componentKey)
                 ?: error("Komponen '${value.componentKey}' belum terdaftar pada perangkat $deviceDbId")
             check(component.enabled) { "Komponen '${value.componentKey}' sedang dinonaktifkan" }

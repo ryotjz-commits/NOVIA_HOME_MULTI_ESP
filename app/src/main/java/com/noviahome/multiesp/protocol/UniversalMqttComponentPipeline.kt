@@ -30,7 +30,7 @@ class UniversalMqttComponentPipeline(
                     rejected += (it.message ?: "Binding tidak valid")
                     return@forEach
                 }
-            componentRepository.recordMqttValue(binding.deviceDbId, binding.source)
+            componentRepository.recordMqttValue(value.accountId, binding.deviceDbId, binding.source)
                 .onSuccess { accepted++ }
                 .onFailure { rejected += (it.message ?: "Gagal menyimpan nilai komponen") }
         }

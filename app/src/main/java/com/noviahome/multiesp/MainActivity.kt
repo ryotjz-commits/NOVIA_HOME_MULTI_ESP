@@ -105,6 +105,7 @@ import com.noviahome.multiesp.ui.broker.BrokerWorkspaceScreen
 import com.noviahome.multiesp.ui.dashboard.DynamicPanelManagerDialog
 import com.noviahome.multiesp.ui.broker.UniversalMqttRuntimeDialog
 import com.noviahome.multiesp.protocol.UniversalMqttRuntime
+import com.noviahome.multiesp.protocol.ComponentMqttBinding
 import com.noviahome.multiesp.protocol.UniversalMqttCommandDispatcher
 import com.noviahome.multiesp.protocol.UniversalMqttComponentPipeline
 import com.noviahome.multiesp.component.ComponentRepository
@@ -385,14 +386,22 @@ fun NoviaApp() {
 
     // Keep each broker's subscription set synchronized with all of its dashboards.
     // This is account-scoped: editing one dashboard never drops topics from another.
-    LaunchedEffect(brokerAccounts, brokerDashboards, brokerPanels) {
+    LaunchedEffect(brokerAccounts, brokerDashboards, brokerPanels, devices) {
         brokerAccounts.forEach { account ->
             val dashboardIds = brokerDashboards
                 .filter { it.brokerAccountId == account.id }
                 .map { it.id }
                 .toSet()
-            val accountPanels = brokerPanels.filter { it.dashboardId in dashboardIds }
-            universalMqttRuntime.updateSubscriptions(account.id, accountPanels)
+            val legacyPanels = brokerPanels.filter { it.dashboardId in dashboardIds }
+            // P11: component-owned bindings join the same account-isolated MQTT session.
+            // Each synthetic panel carries the owning device/component identity for the pipeline.
+            val componentPanels = devices
+                .filter { it.brokerAccountId == account.id }
+                .flatMap { device -> componentRepository.getForDevice(device.id) }
+                .mapNotNull { component ->
+                    runCatching { ComponentMqttBinding.asInboundPanel(account.id, component) }.getOrNull()
+                }
+            universalMqttRuntime.updateSubscriptions(account.id, legacyPanels + componentPanels)
         }
     }
 
@@ -1107,7 +1116,10 @@ fun NoviaApp() {
                                     if (component == null) {
                                         Toast.makeText(context, "Komponen tidak ditemukan di Registry", Toast.LENGTH_LONG).show()
                                     } else scope.launch {
-                                        val result = mqttCommandDispatcher.dispatch(
+                                        val componentBound = selectedDevice.brokerAccountId?.let { accountId ->
+                                            mqttCommandDispatcher.dispatchComponentBinding(component, accountId, value)
+                                        }
+                                        val result = componentBound ?: mqttCommandDispatcher.dispatch(
                                             component = component,
                                             value = value,
                                             dashboards = brokerDashboards,
@@ -1115,8 +1127,19 @@ fun NoviaApp() {
                                         )
                                         result.onFailure { error -> Toast.makeText(context, "Perintah MQTT gagal: ${error.message}", Toast.LENGTH_LONG).show() }
                                             .onSuccess { dispatch ->
-                                                if (!dispatch.handled) communication.writeComponent(selectedDevice, component, value)
-                                                    .onFailure { error -> Toast.makeText(context, "Perintah komponen gagal: ${error.message}", Toast.LENGTH_LONG).show() }
+                                                if (!dispatch.handled) {
+                                                    val legacy = mqttCommandDispatcher.dispatch(
+                                                        component = component,
+                                                        value = value,
+                                                        dashboards = brokerDashboards,
+                                                        panels = brokerPanels
+                                                    )
+                                                    legacy.onFailure { error -> Toast.makeText(context, "Perintah MQTT gagal: ${error.message}", Toast.LENGTH_LONG).show() }
+                                                        .onSuccess { legacyDispatch ->
+                                                            if (!legacyDispatch.handled) communication.writeComponent(selectedDevice, component, value)
+                                                                .onFailure { error -> Toast.makeText(context, "Perintah komponen gagal: ${error.message}", Toast.LENGTH_LONG).show() }
+                                                        }
+                                                }
                                             }
                                     }
                                 }

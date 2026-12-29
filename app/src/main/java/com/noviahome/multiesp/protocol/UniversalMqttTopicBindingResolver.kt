@@ -34,7 +34,8 @@ object UniversalMqttTopicBindingResolver {
         require(deviceDbId > 0L) {
             "Panel '${panel.panelName}' belum memiliki deviceDbId di configJson"
         }
-        val targetKey = resolveComponentKey(config.optJSONArray("bindings"), value.componentKey)
+        val fixedKey = config.optString("fixedComponentKey").trim()
+        val targetKey = fixedKey.ifBlank { resolveComponentKey(config.optJSONArray("bindings"), value.componentKey) }
         require(targetKey.isNotBlank()) { "Binding komponen untuk '${value.componentKey}' kosong" }
         ResolvedComponentBinding(deviceDbId, targetKey, value.copy(componentKey = targetKey))
     }
