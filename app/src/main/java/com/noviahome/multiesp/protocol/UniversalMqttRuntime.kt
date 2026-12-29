@@ -14,78 +14,215 @@ import java.util.concurrent.ConcurrentHashMap
 
 /** Generic MQTT transport. It deliberately does not impose N2 topic or payload conventions. */
 class UniversalMqttRuntime {
-    data class MessageValue(val accountId: Long, val topic: String, val payload: String, val retained: Boolean, val receivedAt: Long)
+    data class MessageValue(
+        val accountId: Long,
+        val topic: String,
+        val payload: String,
+        val retained: Boolean,
+        val receivedAt: Long
+    )
+
     private val clients = ConcurrentHashMap<Long, MqttClient>()
+    private val desiredSubscriptions = ConcurrentHashMap<Long, Set<String>>()
+    private val activeSubscriptions = ConcurrentHashMap<Long, MutableSet<String>>()
+    private val stateLock = Any()
+    private val messageLock = Any()
+
     private val _connectionStates = MutableStateFlow<Map<Long, String>>(emptyMap())
     val connectionStates: StateFlow<Map<Long, String>> = _connectionStates
     private val _messages = MutableStateFlow<List<MessageValue>>(emptyList())
     val messages: StateFlow<List<MessageValue>> = _messages
 
-    suspend fun connect(account: MqttBrokerAccountEntity, panels: List<MqttDashboardPanelEntity>): Result<Unit> = withContext(Dispatchers.IO) {
+    /** Connects one account without affecting any other broker session. */
+    suspend fun connect(
+        account: MqttBrokerAccountEntity,
+        panels: List<MqttDashboardPanelEntity>
+    ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             require(account.host.isNotBlank()) { "Host broker kosong" }
             require(account.port in 1..65535) { "Port broker tidak valid" }
+            val topics = panels.map { it.subscribeTopic.trim() }
+                .filter { it.isNotBlank() }.toSet()
+            desiredSubscriptions[account.id] = topics
+
             disconnectInternal(account.id)
-            val host = account.host.trim().removePrefix("ssl://").removePrefix("tcp://").removePrefix("mqtts://").removePrefix("mqtt://").trimEnd('/')
-            require(!host.contains('/') && !host.contains(':')) { "Isi host tanpa skema dan port" }
+            val host = account.host.trim()
+                .removePrefix("ssl://").removePrefix("tcp://")
+                .removePrefix("mqtts://").removePrefix("mqtt://").trimEnd('/')
+            require(!host.contains('/') && !host.contains(':')) {
+                "Isi host tanpa skema dan port"
+            }
+
             val scheme = if (account.tls) "ssl" else "tcp"
-            val clientId = account.clientId.trim().ifBlank { "novia-${account.id}-${UUID.randomUUID().toString().take(8)}" }
-            val mqtt = MqttClient("$scheme://$host:${account.port}", clientId, MemoryPersistence())
+            val clientId = account.clientId.trim().ifBlank {
+                "novia-${account.id}-${UUID.randomUUID().toString().take(8)}"
+            }
+            val mqtt = MqttClient(
+                "$scheme://$host:${account.port}", clientId, MemoryPersistence()
+            )
             mqtt.setCallback(object : MqttCallbackExtended {
                 override fun connectComplete(reconnect: Boolean, serverURI: String?) {
-                    _connectionStates.value = _connectionStates.value + (account.id to "CONNECTED")
-                    subscribeConfigured(mqtt, account.id, panels)
+                    setConnectionState(account.id, "CONNECTED")
+                    // Paho calls this after initial connect and every automatic reconnect.
+                    subscribeDesired(mqtt, account.id)
                 }
+
                 override fun connectionLost(cause: Throwable?) {
-                    _connectionStates.value = _connectionStates.value + (account.id to "DISCONNECTED: ${cause?.message ?: "connection lost"}")
+                    activeSubscriptions.remove(account.id)
+                    setConnectionState(
+                        account.id,
+                        "DISCONNECTED: ${cause?.message ?: "connection lost"}"
+                    )
                 }
+
                 override fun messageArrived(topic: String?, message: MqttMessage?) {
-                    if (topic != null && message != null) {
-                        val item = MessageValue(account.id, topic, String(message.payload, Charsets.UTF_8), message.isRetained, System.currentTimeMillis())
-                        _messages.value = (_messages.value.filterNot { it.accountId == account.id && it.topic == topic } + item).takeLast(500)
+                    if (topic.isNullOrBlank() || message == null) return
+                    val item = MessageValue(
+                        accountId = account.id,
+                        topic = topic,
+                        payload = String(message.payload, Charsets.UTF_8),
+                        retained = message.isRetained,
+                        receivedAt = System.currentTimeMillis()
+                    )
+                    synchronized(messageLock) {
+                        _messages.value = (
+                            _messages.value.filterNot {
+                                it.accountId == account.id && it.topic == topic
+                            } + item
+                        ).takeLast(MAX_MESSAGES)
                     }
                 }
+
                 override fun deliveryComplete(token: IMqttDeliveryToken?) = Unit
             })
+
             val options = MqttConnectOptions().apply {
                 userName = account.username.takeIf { it.isNotBlank() }
-                password = SecureStorage.decrypt(account.passwordEncrypted).takeIf { it.isNotEmpty() }?.toCharArray()
+                password = SecureStorage.decrypt(account.passwordEncrypted)
+                    .takeIf { it.isNotEmpty() }?.toCharArray()
                 isCleanSession = true
-                connectionTimeout = 12
-                keepAliveInterval = 30
+                connectionTimeout = CONNECT_TIMEOUT_SECONDS
+                keepAliveInterval = KEEP_ALIVE_SECONDS
                 isAutomaticReconnect = true
-                if (account.tls) socketFactory = javax.net.ssl.SSLSocketFactory.getDefault()
+                if (account.tls) {
+                    socketFactory = javax.net.ssl.SSLSocketFactory.getDefault()
+                }
             }
-            mqtt.connect(options)
+
+            // Register before connect so the callback can always resolve this session.
             clients[account.id] = mqtt
-            subscribeConfigured(mqtt, account.id, panels)
-            _connectionStates.value = _connectionStates.value + (account.id to "CONNECTED")
-        }.onFailure { _connectionStates.value = _connectionStates.value + (account.id to "ERROR: ${it.message ?: "unknown"}") }
+            try {
+                mqtt.connect(options)
+                setConnectionState(account.id, "CONNECTED")
+                // Do not subscribe here: connectComplete owns initial and reconnect subscribe.
+            } catch (error: Throwable) {
+                clients.remove(account.id, mqtt)
+                runCatching { mqtt.close() }
+                throw error
+            }
+        }.onFailure {
+            setConnectionState(account.id, "ERROR: ${it.message ?: "unknown"}")
+        }
     }
 
-    private fun subscribeConfigured(client: MqttClient, accountId: Long, panels: List<MqttDashboardPanelEntity>) {
+    /** Replaces the desired topic set after a dashboard/panel configuration change. */
+    suspend fun updateSubscriptions(
+        accountId: Long,
+        panels: List<MqttDashboardPanelEntity>
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val topics = panels.map { it.subscribeTopic.trim() }
+                .filter { it.isNotBlank() }.toSet()
+            desiredSubscriptions[accountId] = topics
+            val client = clients[accountId] ?: return@runCatching
+            require(client.isConnected) { "Broker belum terhubung" }
+            synchronizeSubscriptions(client, accountId, topics)
+        }
+    }
+
+    private fun subscribeDesired(client: MqttClient, accountId: Long) {
         if (!client.isConnected) return
-        panels.map { it.subscribeTopic.trim() }.filter { it.isNotBlank() }.distinct().forEach { topic ->
-            runCatching { client.subscribe(topic, 0) }.onFailure {
-                _connectionStates.value = _connectionStates.value + (accountId to "SUBSCRIBE ERROR: ${it.message}")
+        synchronizeSubscriptions(client, accountId, desiredSubscriptions[accountId].orEmpty())
+    }
+
+    private fun synchronizeSubscriptions(
+        client: MqttClient,
+        accountId: Long,
+        desired: Set<String>
+    ) {
+        if (!client.isConnected) return
+        val active = activeSubscriptions.computeIfAbsent(accountId) {
+            ConcurrentHashMap.newKeySet<String>()
+        }
+        synchronized(active) {
+            (active - desired).forEach { topic ->
+                runCatching { client.unsubscribe(topic) }
+                    .onSuccess { active.remove(topic) }
+                    .onFailure {
+                        setConnectionState(accountId, "UNSUBSCRIBE ERROR: ${it.message}")
+                    }
+            }
+            (desired - active).forEach { topic ->
+                runCatching { client.subscribe(topic, DEFAULT_QOS) }
+                    .onSuccess { active.add(topic) }
+                    .onFailure {
+                        setConnectionState(accountId, "SUBSCRIBE ERROR: ${it.message}")
+                    }
             }
         }
     }
 
-    suspend fun publish(accountId: Long, topic: String, payload: String, qos: Int = 0, retained: Boolean = false): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun publish(
+        accountId: Long,
+        topic: String,
+        payload: String,
+        qos: Int = DEFAULT_QOS,
+        retained: Boolean = false
+    ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            require(topic.isNotBlank()) { "Topic Publish belum diisi" }
+            val normalizedTopic = topic.trim()
+            require(normalizedTopic.isNotBlank()) { "Topic Publish belum diisi" }
+            require(!normalizedTopic.contains('+') && !normalizedTopic.contains('#')) {
+                "Topic publish tidak boleh menggunakan wildcard + atau #"
+            }
             require(qos in 0..2) { "QoS harus 0, 1, atau 2" }
             val client = clients[accountId] ?: error("Broker belum terhubung")
             require(client.isConnected) { "Koneksi broker terputus" }
-            client.publish(topic.trim(), MqttMessage(payload.toByteArray(Charsets.UTF_8)).apply { this.qos = qos; isRetained = retained })
+            val message = MqttMessage(payload.toByteArray(Charsets.UTF_8)).apply {
+                this.qos = qos
+                isRetained = retained
+            }
+            client.publish(normalizedTopic, message)
         }
     }
 
-    suspend fun disconnect(accountId: Long) = withContext(Dispatchers.IO) { disconnectInternal(accountId) }
-    private fun disconnectInternal(accountId: Long) {
-        clients.remove(accountId)?.let { client -> runCatching { if (client.isConnected) client.disconnect(); client.close() } }
-        _connectionStates.value = _connectionStates.value + (accountId to "DISCONNECTED")
+    suspend fun disconnect(accountId: Long) = withContext(Dispatchers.IO) {
+        disconnectInternal(accountId)
     }
-    suspend fun disconnectAll() = withContext(Dispatchers.IO) { clients.keys.toList().forEach(::disconnectInternal) }
+
+    private fun disconnectInternal(accountId: Long) {
+        clients.remove(accountId)?.let { client ->
+            runCatching { if (client.isConnected) client.disconnect() }
+            runCatching { client.close() }
+        }
+        activeSubscriptions.remove(accountId)
+        setConnectionState(accountId, "DISCONNECTED")
+    }
+
+    suspend fun disconnectAll() = withContext(Dispatchers.IO) {
+        clients.keys.toList().forEach(::disconnectInternal)
+    }
+
+    private fun setConnectionState(accountId: Long, state: String) {
+        synchronized(stateLock) {
+            _connectionStates.value = _connectionStates.value + (accountId to state)
+        }
+    }
+
+    private companion object {
+        const val DEFAULT_QOS = 0
+        const val CONNECT_TIMEOUT_SECONDS = 12
+        const val KEEP_ALIVE_SECONDS = 30
+        const val MAX_MESSAGES = 500
+    }
 }
