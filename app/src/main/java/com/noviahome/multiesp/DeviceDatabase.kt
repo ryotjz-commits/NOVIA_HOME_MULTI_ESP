@@ -92,6 +92,10 @@ data class ComponentEventEntity(
 
 @Dao
 interface DeviceComponentDao {
+    /** Global component stream used by the MQTT lifecycle coordinator. */
+    @Query("SELECT * FROM device_components ORDER BY deviceDbId, sortOrder, id")
+    fun observeAll(): Flow<List<DeviceComponentEntity>>
+
     @Query("SELECT * FROM device_components WHERE deviceDbId = :deviceDbId ORDER BY sortOrder, id")
     fun observeForDevice(deviceDbId: Long): Flow<List<DeviceComponentEntity>>
     /** Components across devices owned by one broker; used by broker-scoped workspace views. */

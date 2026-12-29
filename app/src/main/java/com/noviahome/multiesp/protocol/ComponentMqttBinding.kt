@@ -6,7 +6,7 @@ import org.json.JSONObject
 
 /** Component-owned MQTT contract stored inside DeviceComponentEntity.configJson under `mqtt`. */
 object ComponentMqttBinding {
-    data class Inbound(val subscribeTopic: String, val valuePath: String, val unit: String)
+    data class Inbound(val subscribeTopic: String, val valuePath: String, val unit: String, val qos: Int)
     data class Outbound(
         val publishTopic: String,
         val payloadFormat: String,
@@ -26,7 +26,9 @@ object ComponentMqttBinding {
         val topic = mqtt.optString("subscribeTopic").trim()
         if (topic.isBlank()) return null
         requireValidTopicFilter(topic)
-        return Inbound(topic, mqtt.optString("valuePath").trim(), mqtt.optString("unit", component.unit))
+        val qos = mqtt.optInt("subscribeQos", mqtt.optInt("qos", 0))
+        require(qos in 0..2) { "QoS subscribe komponen harus 0, 1, atau 2" }
+        return Inbound(topic, mqtt.optString("valuePath").trim(), mqtt.optString("unit", component.unit), qos)
     }
 
     fun outbound(component: DeviceComponentEntity): Outbound? {
@@ -61,6 +63,7 @@ object ComponentMqttBinding {
             .put("fixedComponentKey", component.componentKey)
             .put("valuePath", binding.valuePath)
             .put("unit", binding.unit)
+            .put("subscribeQos", binding.qos)
         return MqttDashboardPanelEntity(
             id = -component.id,
             dashboardId = -accountId,

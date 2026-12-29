@@ -33,8 +33,11 @@ class UniversalMqttRuntime(
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val clients = ConcurrentHashMap<Long, MqttClient>()
     private val desiredSubscriptions = ConcurrentHashMap<Long, Set<String>>()
+    private val desiredSubscriptionQos = ConcurrentHashMap<Long, Map<String, Int>>()
     private val panelBindings = ConcurrentHashMap<Long, List<MqttDashboardPanelEntity>>()
     private val activeSubscriptions = ConcurrentHashMap<Long, MutableSet<String>>()
+    // Serializes desired/active subscription reconciliation per broker without coupling brokers.
+    private val accountLocks = ConcurrentHashMap<Long, Any>()
     private val stateLock = Any()
     private val messageLock = Any()
     private data class PendingAck(
@@ -66,7 +69,8 @@ class UniversalMqttRuntime(
             val topics = panels.map { it.subscribeTopic.trim() }
                 .filter { it.isNotBlank() }.toSet()
             desiredSubscriptions[account.id] = topics
-            panelBindings[account.id] = panels
+            desiredSubscriptionQos[account.id] = subscriptionQosFor(panels)
+            panelBindings[account.id] = panels.toList()
 
             disconnectInternal(account.id)
             val host = account.host.trim()
@@ -175,20 +179,36 @@ class UniversalMqttRuntime(
         runCatching {
             val topics = panels.map { it.subscribeTopic.trim() }
                 .filter { it.isNotBlank() }.toSet()
-            desiredSubscriptions[accountId] = topics
-            panelBindings[accountId] = panels
-            val client = clients[accountId] ?: return@runCatching
-            require(client.isConnected) { "Broker belum terhubung" }
-            synchronizeSubscriptions(client, accountId, topics)
+            synchronized(accountLocks.computeIfAbsent(accountId) { Any() }) {
+                desiredSubscriptions[accountId] = topics
+                desiredSubscriptionQos[accountId] = subscriptionQosFor(panels)
+                panelBindings[accountId] = panels.toList()
+                val client = clients[accountId] ?: return@synchronized
+                require(client.isConnected) { "Broker belum terhubung" }
+                synchronizeSubscriptionsLocked(client, accountId, topics)
+            }
         }
     }
 
+    private fun subscriptionQosFor(panels: List<MqttDashboardPanelEntity>): Map<String, Int> =
+        panels.filter { it.subscribeTopic.isNotBlank() }
+            .groupBy { it.subscribeTopic.trim() }
+            .mapValues { (_, bindings) ->
+                bindings.maxOf { panel ->
+                    runCatching { org.json.JSONObject(panel.configJson).optInt("subscribeQos", DEFAULT_QOS) }
+                        .getOrDefault(DEFAULT_QOS).coerceIn(0, 2)
+                }
+            }
+
     private fun subscribeDesired(client: MqttClient, accountId: Long) {
         if (!client.isConnected) return
-        synchronizeSubscriptions(client, accountId, desiredSubscriptions[accountId].orEmpty())
+        synchronized(accountLocks.computeIfAbsent(accountId) { Any() }) {
+            synchronizeSubscriptionsLocked(client, accountId, desiredSubscriptions[accountId].orEmpty())
+        }
     }
 
-    private fun synchronizeSubscriptions(
+    /** Must be called while holding accountLocks[accountId]. */
+    private fun synchronizeSubscriptionsLocked(
         client: MqttClient,
         accountId: Long,
         desired: Set<String>
@@ -197,21 +217,19 @@ class UniversalMqttRuntime(
         val active = activeSubscriptions.computeIfAbsent(accountId) {
             ConcurrentHashMap.newKeySet<String>()
         }
-        synchronized(active) {
-            (active - desired).forEach { topic ->
-                runCatching { client.unsubscribe(topic) }
-                    .onSuccess { active.remove(topic) }
-                    .onFailure {
-                        setConnectionState(accountId, "UNSUBSCRIBE ERROR: ${it.message}")
-                    }
-            }
-            (desired - active).forEach { topic ->
-                runCatching { client.subscribe(topic, DEFAULT_QOS) }
-                    .onSuccess { active.add(topic) }
-                    .onFailure {
-                        setConnectionState(accountId, "SUBSCRIBE ERROR: ${it.message}")
-                    }
-            }
+        (active - desired).forEach { topic ->
+            runCatching { client.unsubscribe(topic) }
+                .onSuccess { active.remove(topic) }
+                .onFailure {
+                    setConnectionState(accountId, "UNSUBSCRIBE ERROR: ${it.message}")
+                }
+        }
+        (desired - active).forEach { topic ->
+            runCatching { client.subscribe(topic, DEFAULT_QOS) }
+                .onSuccess { active.add(topic) }
+                .onFailure {
+                    setConnectionState(accountId, "SUBSCRIBE ERROR: ${it.message}")
+                }
         }
     }
 
@@ -294,29 +312,39 @@ class UniversalMqttRuntime(
         disconnectInternal(accountId)
     }
 
+    /** Removes stale sessions after broker accounts are deleted from the account registry. */
+    suspend fun removeAccountsExcept(accountIds: Set<Long>) = withContext(Dispatchers.IO) {
+        (clients.keys + desiredSubscriptions.keys + desiredSubscriptionQos.keys + panelBindings.keys)
+            .toSet().filterNot { it in accountIds }.forEach { removeAccount(it) }
+    }
+
     /** Permanently clears a broker session and its in-memory bindings when the account is deleted. */
     suspend fun removeAccount(accountId: Long) = withContext(Dispatchers.IO) {
         disconnectInternal(accountId)
         desiredSubscriptions.remove(accountId)
+        desiredSubscriptionQos.remove(accountId)
         panelBindings.remove(accountId)
         synchronized(messageLock) {
             _messages.value = _messages.value.filterNot { it.accountId == accountId }
             _decodedValues.value = _decodedValues.value.filterNot { it.accountId == accountId }
         }
         synchronized(stateLock) { _connectionStates.value = _connectionStates.value - accountId }
+        accountLocks.remove(accountId)
     }
 
     private fun disconnectInternal(accountId: Long) {
-        clients.remove(accountId)?.let { client ->
-            runCatching { if (client.isConnected) client.disconnect() }
-            runCatching { client.close() }
+        synchronized(accountLocks.computeIfAbsent(accountId) { Any() }) {
+            clients.remove(accountId)?.let { client ->
+                runCatching { if (client.isConnected) client.disconnect() }
+                runCatching { client.close() }
+            }
+            activeSubscriptions.remove(accountId)
+            pendingAcks.values.filter { it.accountId == accountId }.forEach {
+                it.deferred.completeExceptionally(IllegalStateException("Broker disconnected"))
+                pendingAcks.remove(it.commandId, it)
+            }
+            setConnectionState(accountId, "DISCONNECTED")
         }
-        activeSubscriptions.remove(accountId)
-        pendingAcks.values.filter { it.accountId == accountId }.forEach {
-            it.deferred.completeExceptionally(IllegalStateException("Broker disconnected"))
-            pendingAcks.remove(it.commandId, it)
-        }
-        setConnectionState(accountId, "DISCONNECTED")
     }
 
     suspend fun disconnectAll() = withContext(Dispatchers.IO) {

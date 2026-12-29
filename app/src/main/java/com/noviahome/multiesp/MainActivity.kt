@@ -363,6 +363,7 @@ fun NoviaApp() {
     val brokerDashboards by brokerDashboardDao.observeAll().collectAsState(initial = emptyList())
     val brokerPanels by brokerPanelDao.observeAll().collectAsState(initial = emptyList())
     val componentRepository = remember(appDatabase) { ComponentRepository(appDatabase) }
+    val allMqttComponents by appDatabase.deviceComponentDao().observeAll().collectAsState(initial = emptyList())
     val mqttComponentPipeline = remember(componentRepository) { UniversalMqttComponentPipeline(componentRepository) }
     var brokerManagerOpen by remember { mutableStateOf(false) }
     var panelManagerOpen by remember { mutableStateOf(false) }
@@ -384,25 +385,30 @@ fun NoviaApp() {
         onDispose { universalMqttRuntime.close() }
     }
 
-    // Keep each broker's subscription set synchronized with all of its dashboards.
-    // This is account-scoped: editing one dashboard never drops topics from another.
-    LaunchedEffect(brokerAccounts, brokerDashboards, brokerPanels, devices) {
+    // P12: reconcile every broker session against the live account, device and component registry.
+    // Component CRUD/config edits now trigger this effect immediately through allMqttComponents.
+    LaunchedEffect(brokerAccounts, brokerDashboards, brokerPanels, devices, allMqttComponents) {
+        val currentAccountIds = brokerAccounts.map { it.id }.toSet()
         brokerAccounts.forEach { account ->
             val dashboardIds = brokerDashboards
                 .filter { it.brokerAccountId == account.id }
                 .map { it.id }
                 .toSet()
             val legacyPanels = brokerPanels.filter { it.dashboardId in dashboardIds }
-            // P11: component-owned bindings join the same account-isolated MQTT session.
-            // Each synthetic panel carries the owning device/component identity for the pipeline.
-            val componentPanels = devices
+            val ownedDeviceIds = devices
                 .filter { it.brokerAccountId == account.id }
-                .flatMap { device -> componentRepository.getForDevice(device.id) }
+                .map { it.id }
+                .toSet()
+            val componentPanels = allMqttComponents
+                .asSequence()
+                .filter { it.deviceDbId in ownedDeviceIds && it.enabled }
                 .mapNotNull { component ->
                     runCatching { ComponentMqttBinding.asInboundPanel(account.id, component) }.getOrNull()
                 }
+                .toList()
             universalMqttRuntime.updateSubscriptions(account.id, legacyPanels + componentPanels)
         }
+        universalMqttRuntime.removeAccountsExcept(currentAccountIds)
     }
 
     val recentEvents by eventDao.observeRecent().collectAsState(initial = emptyList())
