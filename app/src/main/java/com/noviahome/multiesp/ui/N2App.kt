@@ -60,7 +60,7 @@ fun N2App(vm: AppViewModel) {
             composable("settings") { SettingsScreen(vm) }
         }
     }
-    if (showEditor) ComponentEditorDialog(accounts, vm.topics.collectAsState().value, selectedComponent, onDismiss = { showEditor = false; selectedComponent = null }, onSave = { component, add, size -> vm.saveComponent(component, add, size); showEditor = false; selectedComponent = null })
+    if (showEditor) ComponentEditorDialog(accounts, vm.topics.collectAsState().value, selectedComponent, onDuplicate = { selectedComponent?.let { vm.cloneComponent(it.id) }; showEditor = false; selectedComponent = null }, onDismiss = { showEditor = false; selectedComponent = null }, onSave = { component, add, size -> vm.saveComponent(component, add, size); showEditor = false; selectedComponent = null })
 }
 
 @Composable
@@ -162,16 +162,33 @@ private fun LazyVerticalGridCompat(panels: List<PanelWithComponent>, values: Map
                             if (numeric != null && panel.maxValue > panel.minValue) LinearProgressIndicator(progress = { ((numeric-panel.minValue)/(panel.maxValue-panel.minValue)).coerceIn(0f,1f) }, modifier = Modifier.fillMaxWidth(), color = activeColor)
                         }
                         "TEXT_DISPLAY", "TEXT" -> Text(value.ifBlank { "Menunggu data MQTT…" }, style = MaterialTheme.typography.bodyLarge, maxLines = 4)
-                        "TIMER" -> Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        "TIMER" -> {
+                            var showTimerPicker by remember(panel.componentId) { mutableStateOf(false) }
+                            var minutes by remember(panel.componentId) { mutableStateOf("1") }
+                            var seconds by remember(panel.componentId) { mutableStateOf("0") }
+                            var targetOn by remember(panel.componentId) { mutableStateOf(true) }
                             Text(value.ifBlank { "Status timer menunggu data MQTT" }, style = MaterialTheme.typography.titleMedium)
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Button(onClick = { vm.publishTimerAction(panel.componentId, "start") }, modifier = Modifier.weight(1f)) { Text("Mulai") }
+                                Button(onClick = { showTimerPicker = true }, modifier = Modifier.weight(1f)) { Text("Mulai") }
                                 OutlinedButton(onClick = { vm.publishTimerAction(panel.componentId, "pause") }, modifier = Modifier.weight(1f)) { Text("Jeda") }
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 OutlinedButton(onClick = { vm.publishTimerAction(panel.componentId, "resume") }, modifier = Modifier.weight(1f)) { Text("Lanjut") }
                                 OutlinedButton(onClick = { vm.publishTimerAction(panel.componentId, "cancel") }, modifier = Modifier.weight(1f)) { Text("Batal") }
                             }
+                            if (showTimerPicker) AlertDialog(
+                                onDismissRequest = { showTimerPicker = false },
+                                title = { Text("Atur durasi TIMER · ${componentChannel(panel.payloadOn)?.let { "CH$it" } ?: "Channel belum dipilih"}") },
+                                text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedTextField(minutes, { minutes = it.filter(Char::isDigit).take(4) }, label = { Text("Menit") }, modifier = Modifier.weight(1f))
+                                        OutlinedTextField(seconds, { seconds = it.filter(Char::isDigit).take(2) }, label = { Text("Detik") }, modifier = Modifier.weight(1f))
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) { Text("Target setelah selesai", modifier = Modifier.weight(1f)); FilterChip(targetOn, { targetOn = true }, label = { Text("ON") }); FilterChip(!targetOn, { targetOn = false }, label = { Text("OFF") }) }
+                                } },
+                                confirmButton = { TextButton(onClick = { val total = (minutes.toLongOrNull() ?: 0L) * 60L + (seconds.toLongOrNull() ?: 0L); if (total in 1L..604800L) { vm.publishTimerStart(panel.componentId, total * 1000L, targetOn); showTimerPicker = false } }) { Text("Mulai TIMER") } },
+                                dismissButton = { TextButton(onClick = { showTimerPicker = false }) { Text("Batal") } }
+                            )
                         }
                         "SCHEDULE" -> {
                             val schedule = remember(value) { runCatching { JSONObject(value) }.getOrNull() }
@@ -437,7 +454,7 @@ private fun SettingsScreen(vm: AppViewModel) {
 }
 
 @Composable
-private fun ComponentEditorDialog(accounts: List<AccountEntity>, topics: List<TopicGroupEntity>, existing: ComponentEntity?, onDismiss: () -> Unit, onSave: (ComponentEntity, Boolean, String) -> Unit) {
+private fun ComponentEditorDialog(accounts: List<AccountEntity>, topics: List<TopicGroupEntity>, existing: ComponentEntity?, onDuplicate: () -> Unit, onDismiss: () -> Unit, onSave: (ComponentEntity, Boolean, String) -> Unit) {
     var name by remember { mutableStateOf(existing?.name.orEmpty()) }
     var type by remember { mutableStateOf(existing?.type ?: "TEXT_DISPLAY") }
     var pub by remember { mutableStateOf(existing?.publishTopic.orEmpty()) }
@@ -461,6 +478,7 @@ private fun ComponentEditorDialog(accounts: List<AccountEntity>, topics: List<To
     var typeMenu by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var scheduleChannel by remember { mutableIntStateOf(runCatching { JSONObject(existing?.payloadOn.orEmpty()).optInt("channel", 1).coerceIn(1, 4) }.getOrDefault(1)) }
+    var timerChannel by remember { mutableIntStateOf(runCatching { JSONObject(existing?.payloadOn.orEmpty()).optInt("channel", 1).coerceIn(1, 4) }.getOrDefault(1)) }
     var scheduleOn by remember { mutableStateOf(runCatching { val n = JSONObject(existing?.payloadOn.orEmpty()).optInt("onMinute", 480); "%02d:%02d".format(n / 60, n % 60) }.getOrDefault("08:00")) }
     var scheduleOff by remember { mutableStateOf(runCatching { val n = JSONObject(existing?.payloadOn.orEmpty()).optInt("offMinute", 1320); "%02d:%02d".format(n / 60, n % 60) }.getOrDefault("22:00")) }
     var scheduleEnabled by remember { mutableStateOf(runCatching { JSONObject(existing?.payloadOn.orEmpty()).optBoolean("enabled", true) }.getOrDefault(true)) }
@@ -520,10 +538,16 @@ private fun ComponentEditorDialog(accounts: List<AccountEntity>, topics: List<To
                         OutlinedButton(onClick = { showScheduleTime(scheduleOff) { scheduleOff = it } }, modifier = Modifier.fillMaxWidth()) { Text("Waktu OFF  $scheduleOff") }
                         Row(verticalAlignment = Alignment.CenterVertically) { Text("Jadwal aktif", modifier = Modifier.weight(1f)); Switch(scheduleEnabled, { scheduleEnabled = it }) }
                         Text("Topic perintah: novia/{deviceId}/cmd/schedule · Status: novia/{deviceId}/state/automation", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else if (needsPublish && type == "TIMER") {
+                        Text("TIMER N2 menggunakan pemilih durasi saat tombol Mulai ditekan. Payload JSON dibuat otomatis oleh aplikasi.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Channel relay", modifier = Modifier.weight(1f))
+                            (1..4).forEach { ch -> FilterChip(timerChannel == ch, { timerChannel = ch }, label = { Text("CH$ch") }) }
+                        }
                     } else if (needsPublish) {
-                        Text(if (type == "TIMER") "Untuk timer firmware N2: gunakan topic novia/{deviceId}/cmd/timer. Payload ON wajib JSON action start dengan channel, durationMs, dan target. Tombol Jeda/Lanjut/Batal mengubah action secara otomatis." else "Payload dikirim persis seperti teks di bawah. Sesuaikan dengan format command firmware.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Payload dikirim persis seperti teks di bawah. Sesuaikan dengan format command firmware.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         OutlinedTextField(onPayload, { onPayload = it }, label = { Text("Payload aksi / ON") }, minLines = 2, modifier = Modifier.fillMaxWidth())
-                        if (type in listOf("SWITCH", "RELAY", "TIMER")) OutlinedTextField(offPayload, { offPayload = it }, label = { Text("Payload OFF / aksi kedua") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                        if (type in listOf("SWITCH", "RELAY")) OutlinedTextField(offPayload, { offPayload = it }, label = { Text("Payload OFF / aksi kedua") }, minLines = 2, modifier = Modifier.fillMaxWidth())
                     }
                     if (needsSubscribe) {
                         val displayPath = if (type == "SCHEDULE") "$.channels[${scheduleChannel - 1}]" else jsonPath
@@ -555,6 +579,7 @@ private fun ComponentEditorDialog(accounts: List<AccountEntity>, topics: List<To
                 }
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    if (existing != null) OutlinedButton(onClick = onDuplicate, modifier = Modifier.weight(1f)) { Icon(Icons.Default.ContentCopy, null); Text("Duplikat") }
                     OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("Batal") }
                     Button(onClick = {
                         when {
@@ -566,12 +591,12 @@ private fun ComponentEditorDialog(accounts: List<AccountEntity>, topics: List<To
                             (minValue.toFloatOrNull() ?: 0f) >= (maxValue.toFloatOrNull() ?: 100f) -> error = "Nilai maksimum harus lebih besar dari minimum."
                             else -> {
                                 val id = existing?.id ?: UUID.randomUUID().toString()
-                                val finalOn = if (type == "SCHEDULE") {
+                                val finalOn = if (type == "TIMER") JSONObject().put("action", "start").put("channel", timerChannel).put("durationMs", 60000L).put("target", true).toString() else if (type == "SCHEDULE") {
                                     fun minuteOfDay(v: String): Int { val p = v.split(":"); return (p[0].toInt() * 60 + p[1].toInt()).coerceIn(0, 1439) }
                                     JSONObject().put("channel", scheduleChannel).put("enabled", scheduleEnabled).put("onMinute", minuteOfDay(scheduleOn)).put("offMinute", minuteOfDay(scheduleOff)).toString()
                                 } else onPayload
-                                val finalOff = if (type == "SCHEDULE") finalOn else offPayload
-                                val finalPath = if (type == "SCHEDULE") "$.channels[${scheduleChannel - 1}]" else jsonPath.trim()
+                                val finalOff = if (type == "TIMER") JSONObject().put("action", "cancel").put("channel", timerChannel).toString() else if (type == "SCHEDULE") finalOn else offPayload
+                                val finalPath = if (type == "SCHEDULE") "$.channels[${scheduleChannel - 1}]" else if (type == "TIMER") "$.channels[${timerChannel - 1}].remainingMs" else jsonPath.trim()
                                 onSave(ComponentEntity(id, topicId, name.trim(), type, pub.trim(), sub.trim(), finalOn, finalOff, if (finalOn.trim().startsWith("{") || finalOff.trim().startsWith("{")) "JSON" else "RAW_TEXT", finalPath, valueOn, valueOff, minValue.toFloatOrNull() ?: 0f, maxValue.toFloatOrNull() ?: 100f, unit, qos.toIntOrNull()?.coerceIn(0, 2) ?: 0, retained, icon, activeColor), addToDashboard, size)
                             }
                         }

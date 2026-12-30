@@ -64,6 +64,26 @@ class AppViewModel(private val repo: AppRepository) : ViewModel() {
         runCatching { repo.mqtt.publish(accountId, component, payload); repo.logOutbound(accountId, component.publishTopic, payload) }
     }
     /** Sends the firmware timer command while preserving the channel and duration configured in payloadOn. */
+    fun publishTimerStart(componentId: String, durationMs: Long, targetOn: Boolean) = viewModelScope.launch {
+        val component = repo.component(componentId) ?: return@launch
+        val accountId = repo.accountIdForComponent(componentId) ?: return@launch
+        runCatching {
+            require(durationMs in 1L..604800000L)
+            val channel = JSONObject(component.payloadOn).optInt("channel", 0)
+            require(channel in 1..4)
+            val payload = JSONObject().put("action", "start").put("channel", channel).put("durationMs", durationMs).put("target", targetOn).put("requestId", "app-${UUID.randomUUID()}").toString()
+            repo.mqtt.publish(accountId, component, payload)
+            repo.logOutbound(accountId, component.publishTopic, payload)
+        }
+    }
+    fun cloneComponent(componentId: String) = viewModelScope.launch {
+        val source = repo.component(componentId) ?: return@launch
+        val clone = source.copy(id = UUID.randomUUID().toString(), name = "${source.name} (salinan)")
+        repo.saveComponent(clone)
+        repo.addPanel(clone.id)
+        repo.accountIdForComponent(clone.id)?.let { repo.mqtt.refreshSubscriptions(it) }
+    }
+
     fun publishTimerAction(componentId: String, action: String) = viewModelScope.launch {
         val component = repo.component(componentId) ?: return@launch
         val accountId = repo.accountIdForComponent(componentId) ?: return@launch
