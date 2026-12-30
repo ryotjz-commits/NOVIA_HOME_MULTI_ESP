@@ -36,7 +36,10 @@ interface AppDao {
     @Query("SELECT * FROM components WHERE id=:id") suspend fun component(id: String): ComponentEntity?
     @Query("SELECT * FROM components") suspend fun componentsForAllAccounts(): List<ComponentEntity>
     @Query("SELECT accountId FROM topic_groups WHERE id=:topicId") suspend fun accountIdForTopic(topicId: String): String?
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveComponent(item: ComponentEntity)
+    // Component is a parent row for panels. REPLACE performs DELETE+INSERT in SQLite;
+    // with ON DELETE CASCADE that silently deletes its dashboard panel on every edit.
+    // UPSERT updates the existing row in place and preserves the panel relationship.
+    @Upsert suspend fun saveComponent(item: ComponentEntity)
     @Delete suspend fun deleteComponent(item: ComponentEntity)
     @Query("SELECT p.*, c.name AS componentName, c.type AS componentType, c.icon AS componentIcon, c.colorActive AS activeColor, c.valueOn AS valueOn, a.name AS accountName, c.icon AS icon, c.colorInactive AS colorInactive, c.minValue AS minValue, c.maxValue AS maxValue, c.unit AS unit, c.publishTopic AS publishTopic, c.subscribeTopic AS subscribeTopic, c.payloadOn AS payloadOn, c.payloadOff AS payloadOff, c.valueOff AS valueOff, c.qos AS qos, c.retained AS retained FROM panels p JOIN components c ON p.componentId=c.id JOIN topic_groups t ON c.topicGroupId=t.id JOIN accounts a ON t.accountId=a.id ORDER BY p.sortOrder") fun dashboard(): Flow<List<PanelWithComponent>>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun savePanel(item: PanelEntity)
