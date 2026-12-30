@@ -1,0 +1,48 @@
+package com.noviahome.multiesp.data.local
+
+import androidx.room.*
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface AppDao {
+    @Query("SELECT * FROM accounts ORDER BY name") fun accounts(): Flow<List<AccountEntity>>
+    @Query("SELECT * FROM accounts WHERE id=:id") suspend fun account(id: String): AccountEntity?
+    @Query("DELETE FROM panels") suspend fun clearPanels()
+    @Query("DELETE FROM components") suspend fun clearComponents()
+    @Query("DELETE FROM topic_groups") suspend fun clearTopics()
+    @Query("DELETE FROM accounts") suspend fun clearAccounts()
+    @Query("SELECT * FROM accounts") suspend fun allAccounts(): List<AccountEntity>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveAccounts(items: List<AccountEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveTopics(items: List<TopicGroupEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveComponents(items: List<ComponentEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun savePanels(items: List<PanelEntity>)
+    @Query("SELECT * FROM topic_groups") suspend fun allTopicRows(): List<TopicGroupEntity>
+    @Query("SELECT * FROM panels") suspend fun allPanels(): List<PanelEntity>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveAccount(item: AccountEntity)
+    @Delete suspend fun deleteAccount(item: AccountEntity)
+    @Query("SELECT * FROM topic_groups WHERE accountId=:accountId ORDER BY name") fun topics(accountId: String): Flow<List<TopicGroupEntity>>
+    @Query("SELECT * FROM topic_groups ORDER BY name") fun allTopics(): Flow<List<TopicGroupEntity>>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveTopic(item: TopicGroupEntity)
+    @Delete suspend fun deleteTopic(item: TopicGroupEntity)
+    @Query("SELECT * FROM components WHERE topicGroupId=:topicId ORDER BY name") fun components(topicId: String): Flow<List<ComponentEntity>>
+    @Query("SELECT c.* FROM components c JOIN topic_groups t ON c.topicGroupId=t.id WHERE t.accountId=:accountId") suspend fun componentsForAccount(accountId: String): List<ComponentEntity>
+    @Query("SELECT * FROM components WHERE id=:id") suspend fun component(id: String): ComponentEntity?
+    @Query("SELECT * FROM components") suspend fun componentsForAllAccounts(): List<ComponentEntity>
+    @Query("SELECT accountId FROM topic_groups WHERE id=:topicId") suspend fun accountIdForTopic(topicId: String): String?
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveComponent(item: ComponentEntity)
+    @Delete suspend fun deleteComponent(item: ComponentEntity)
+    @Query("SELECT p.*, c.name AS componentName, c.type AS componentType, c.icon AS componentIcon, c.colorActive AS activeColor FROM panels p JOIN components c ON p.componentId=c.id ORDER BY p.sortOrder") fun dashboard(): Flow<List<PanelWithComponent>>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun savePanel(item: PanelEntity)
+    @Delete suspend fun deletePanel(item: PanelEntity)
+    @Query("UPDATE panels SET sortOrder=:order, size=:size WHERE id=:id") suspend fun updatePanelLayout(id: String, order: Int, size: String)
+    @Query("SELECT * FROM panels WHERE componentId=:componentId LIMIT 1") suspend fun panelForComponent(componentId: String): PanelEntity?
+    @Insert suspend fun addLog(item: MqttLogEntity)
+    @Query("SELECT * FROM mqtt_logs ORDER BY timestamp DESC LIMIT 500") fun logs(): Flow<List<MqttLogEntity>>
+    @Query("DELETE FROM mqtt_logs") suspend fun clearLogs()
+}
+
+data class PanelWithComponent(
+    val id: String, val componentId: String, val size: String, val sortOrder: Int,
+    val showLabel: Boolean, val showValue: Boolean, val customLabel: String,
+    val componentName: String, val componentType: String, val componentIcon: String, val activeColor: String
+)

@@ -1,0 +1,51 @@
+package com.noviahome.multiesp.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.noviahome.multiesp.data.local.*
+import com.noviahome.multiesp.data.repository.AppRepository
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
+import java.util.UUID
+
+class AppViewModel(private val repo: AppRepository) : ViewModel() {
+    val topics = repo.topics.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val accounts = repo.accounts.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val dashboard = repo.dashboard.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val logs = repo.logs.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val values = repo.values
+    val darkMode = MutableStateFlow(false)
+    val accent = MutableStateFlow("Cyan")
+    init { viewModelScope.launch { repo.seedIfEmpty() } }
+    fun saveAccount(name: String, host: String, port: Int, username: String, password: String, useWebSocket: Boolean = false) = viewModelScope.launch {
+        val item = AccountEntity(UUID.randomUUID().toString(), name, host, port, username, password, "n2-${UUID.randomUUID()}", useWebSocket = useWebSocket)
+        repo.mqtt.let { /* koneksi dikelola setelah akun tersimpan */ }
+        // Simpan lewat DAO melalui repository helper.
+        repo.saveAccount(item)
+    }
+    fun connect(account: AccountEntity) = viewModelScope.launch { runCatching { repo.mqtt.connect(account) } }
+    fun disconnect(account: AccountEntity) = viewModelScope.launch { repo.mqtt.disconnect(account.id) }
+    fun toggle(componentId: String) = viewModelScope.launch {
+        val component = repo.component(componentId) ?: return@launch
+        val current = values.value[componentId]
+        val on = current == component.valueOn
+        val accountId = repo.accountIdForComponent(componentId) ?: return@launch
+        runCatching { repo.mqtt.publish(accountId, component, if (on) component.payloadOff else component.payloadOn) }
+    }
+    fun addPanel(componentId: String) = viewModelScope.launch { repo.addPanel(componentId) }
+    fun clearLogs() = viewModelScope.launch { repo.clearLogs() }
+    fun exportJson(onReady: (String) -> Unit) = viewModelScope.launch { runCatching { repo.exportJson() }.onSuccess(onReady) }
+    fun importJson(json: String, onResult: (Result<Unit>) -> Unit) = viewModelScope.launch { onResult(runCatching { repo.importJson(json) }) }
+    fun resizePanel(panel: PanelWithComponent, size: String) = viewModelScope.launch { repo.updatePanel(panel.id, panel.sortOrder, size) }
+    fun movePanel(panel: PanelWithComponent, delta: Int) = viewModelScope.launch { repo.updatePanel(panel.id, (panel.sortOrder + delta).coerceAtLeast(0), panel.size) }
+    fun saveComponent(component: ComponentEntity, addToDashboard: Boolean, tileSize: String = "1x1") = viewModelScope.launch {
+        repo.saveComponent(component)
+        if (addToDashboard) repo.addPanel(component.id, tileSize)
+    }
+    companion object {
+        fun factory(repo: AppRepository) = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST") override fun <T : ViewModel> create(modelClass: Class<T>): T = AppViewModel(repo) as T
+        }
+    }
+}
