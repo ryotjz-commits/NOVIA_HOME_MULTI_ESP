@@ -7,6 +7,7 @@ import com.noviahome.multiesp.data.local.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.min
@@ -49,7 +50,10 @@ class MqttManager(private val dao: AppDao) {
     private suspend fun subscribeAll(accountId: String, client: Mqtt3AsyncClient) {
         dao.componentsForAccount(accountId).map { it.subscribeTopic.trim() }.filter { it.isNotEmpty() }.distinct().forEach { topic ->
             client.subscribeWith().topicFilter(topic).qos(MqttQos.AT_LEAST_ONCE).callback { msg ->
-                val body = msg.payload.orElse(ByteArray(0)).toString(StandardCharsets.UTF_8)
+                val payload = msg.payload.orElse(ByteBuffer.allocate(0)).duplicate()
+                val bytes = ByteArray(payload.remaining())
+                payload.get(bytes)
+                val body = String(bytes, StandardCharsets.UTF_8)
                 _incoming.tryEmit(Incoming(accountId, msg.topic.toString(), body))
             }.send().get()
         }
