@@ -42,7 +42,7 @@ fun N2App(vm: AppViewModel) {
             NavigationBar(
                 containerColor = MaterialTheme.colorScheme.surface,
                 tonalElevation = 0.dp,
-                modifier = Modifier.drawBehindBorderTop(MaterialTheme.colorScheme.outlineVariant)
+                modifier = Modifier.height(64.dp).drawBehindBorderTop(MaterialTheme.colorScheme.outlineVariant)
             ) {
                 listOf("Dashboard", "Monitoring", "Akun", "Log", "Pengaturan").forEachIndexed { index, label ->
                     val routes = listOf("dashboard", "monitoring", "accounts", "logs", "settings")
@@ -51,7 +51,7 @@ fun N2App(vm: AppViewModel) {
                     NavigationBarItem(
                         selected = selected,
                         onClick = { nav.navigate(routes[index]) { launchSingleTop = true } },
-                        icon = { Icon(icons[index], contentDescription = label, modifier = Modifier.size(22.dp)) },
+                        icon = { Icon(icons[index], contentDescription = label, modifier = Modifier.size(20.dp)) },
                         label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = MaterialTheme.colorScheme.primary,
@@ -103,7 +103,7 @@ private fun DashboardScreen(accounts: List<AccountEntity>, panels: List<PanelWit
         Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.weight(1f)) {
@@ -124,13 +124,13 @@ private fun DashboardScreen(accounts: List<AccountEntity>, panels: List<PanelWit
                 }
             }
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
         Text("BROKER", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier
                 .horizontalScroll(rememberScrollState())
-                .padding(top = 6.dp, bottom = 12.dp)
+                .padding(top = 5.dp, bottom = 8.dp)
         ) {
             (listOf("Semua") + accounts.map { it.name }).forEach { name ->
                 FilterChip(
@@ -152,11 +152,11 @@ private fun DashboardScreen(accounts: List<AccountEntity>, panels: List<PanelWit
                     color = MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
         if (visiblePanels.isEmpty()) {
             Surface(
                 shape = RoundedCornerShape(20.dp),
@@ -167,7 +167,7 @@ private fun DashboardScreen(accounts: List<AccountEntity>, panels: List<PanelWit
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 40.dp),
+                        .padding(horizontal = 16.dp, vertical = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
@@ -179,19 +179,19 @@ private fun DashboardScreen(accounts: List<AccountEntity>, panels: List<PanelWit
                             Icons.Default.Widgets,
                             null,
                             Modifier
-                                .padding(16.dp)
+                                .padding(12.dp)
                                 .size(40.dp),
                             tint = MaterialTheme.colorScheme.primary
                         )
                     }
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(12.dp))
                     Text("Dashboard masih kosong", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(4.dp))
                     Text("Tambahkan komponen untuk mulai mengontrol perangkat.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                    Spacer(Modifier.height(18.dp))
+                    Spacer(Modifier.height(12.dp))
                     Button(onClick = onAdd, shape = RoundedCornerShape(12.dp)) {
                         Icon(Icons.Default.Add, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(5.dp))
                         Text("Tambah Panel")
                     }
                 }
@@ -205,10 +205,10 @@ private fun DashboardScreen(accounts: List<AccountEntity>, panels: List<PanelWit
 @Composable
 private fun LazyVerticalGridCompat(panels: List<PanelWithComponent>, values: Map<String, String>, vm: AppViewModel, onEdit: (String) -> Unit) {
     androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
-        columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(minSize = 152.dp),
-        contentPadding = PaddingValues(bottom = 84.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(minSize = 132.dp),
+        contentPadding = PaddingValues(bottom = 72.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(panels.size, key = { panels[it].id }, span = { index ->
             androidx.compose.foundation.lazy.grid.GridItemSpan(if (panels[index].size.startsWith("2x")) maxLineSpan else 1)
@@ -219,10 +219,10 @@ private fun LazyVerticalGridCompat(panels: List<PanelWithComponent>, values: Map
             var menu by remember(panel.id) { mutableStateOf(false) }
             val activeColor = runCatching { Color(android.graphics.Color.parseColor(panel.activeColor)) }.getOrDefault(MaterialTheme.colorScheme.primary)
             val numeric = value.toFloatOrNull()
-            val tileHeight = when (panel.size) { "1x2", "2x2" -> 196.dp; else -> 154.dp }
+            val tileHeight = when (panel.size) { "1x2", "2x2" -> 168.dp; else -> 134.dp }
 
             Card(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(20.dp),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 border = BorderStroke(
                     width = 1.dp,
@@ -235,8 +235,8 @@ private fun LazyVerticalGridCompat(panels: List<PanelWithComponent>, values: Map
                     Modifier
                         .fillMaxWidth()
                         .heightIn(min = tileHeight)
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Row(verticalAlignment = Alignment.Top) {
                         Surface(
@@ -248,11 +248,11 @@ private fun LazyVerticalGridCompat(panels: List<PanelWithComponent>, values: Map
                                 null,
                                 tint = activeColor,
                                 modifier = Modifier
-                                    .padding(8.dp)
+                                    .padding(6.dp)
                                     .size(20.dp)
                             )
                         }
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(6.dp))
                         Column(Modifier.weight(1f)) {
                             if (panel.showLabel) {
                                 Text(
@@ -264,7 +264,7 @@ private fun LazyVerticalGridCompat(panels: List<PanelWithComponent>, values: Map
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Text(
                                     panel.componentType.replace('_', ' '),
                                     style = MaterialTheme.typography.labelSmall,
@@ -317,7 +317,7 @@ private fun LazyVerticalGridCompat(panels: List<PanelWithComponent>, values: Map
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
@@ -375,24 +375,24 @@ private fun LazyVerticalGridCompat(panels: List<PanelWithComponent>, values: Map
                             var seconds by remember(panel.componentId) { mutableStateOf("0") }
                             var targetOn by remember(panel.componentId) { mutableStateOf(true) }
                             Text(value.ifBlank { "Status timer menunggu data MQTT" }, style = MaterialTheme.typography.titleSmall, maxLines = 2)
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Button(onClick = { showTimerPicker = true }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)) { Text("Mulai", style = MaterialTheme.typography.labelMedium) }
-                                OutlinedButton(onClick = { vm.publishTimerAction(panel.componentId, "pause") }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)) { Text("Jeda", style = MaterialTheme.typography.labelMedium) }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Button(onClick = { showTimerPicker = true }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(8.dp), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 5.dp)) { Text("Mulai", style = MaterialTheme.typography.labelMedium) }
+                                OutlinedButton(onClick = { vm.publishTimerAction(panel.componentId, "pause") }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(8.dp), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 5.dp)) { Text("Jeda", style = MaterialTheme.typography.labelMedium) }
                             }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                OutlinedButton(onClick = { vm.publishTimerAction(panel.componentId, "resume") }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)) { Text("Lanjut", style = MaterialTheme.typography.labelMedium) }
-                                OutlinedButton(onClick = { vm.publishTimerAction(panel.componentId, "cancel") }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)) { Text("Batal", style = MaterialTheme.typography.labelMedium) }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                OutlinedButton(onClick = { vm.publishTimerAction(panel.componentId, "resume") }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(8.dp), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 5.dp)) { Text("Lanjut", style = MaterialTheme.typography.labelMedium) }
+                                OutlinedButton(onClick = { vm.publishTimerAction(panel.componentId, "cancel") }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(8.dp), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 5.dp)) { Text("Batal", style = MaterialTheme.typography.labelMedium) }
                             }
                             if (showTimerPicker) AlertDialog(
                                 onDismissRequest = { showTimerPicker = false },
                                 title = { Text("Atur durasi TIMER · ${componentChannel(panel.payloadOn)?.let { "CH$it" } ?: "Channel belum dipilih"}") },
                                 text = {
-                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             OutlinedTextField(minutes, { minutes = it.filter(Char::isDigit).take(4) }, label = { Text("Menit") }, modifier = Modifier.weight(1f))
                                             OutlinedTextField(seconds, { seconds = it.filter(Char::isDigit).take(2) }, label = { Text("Detik") }, modifier = Modifier.weight(1f))
                                         }
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                             Text("Target setelah selesai", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                                             FilterChip(targetOn, { targetOn = true }, label = { Text("ON") })
                                             FilterChip(!targetOn, { targetOn = false }, label = { Text("OFF") })
@@ -413,7 +413,7 @@ private fun LazyVerticalGridCompat(panels: List<PanelWithComponent>, values: Map
                             if (schedule != null) Text("ON ${if (on >= 0) "%02d:%02d".format(on / 60, on % 60) else "—"}  ·  OFF ${if (off >= 0) "%02d:%02d".format(off / 60, off % 60) else "—"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         "COLOR_PICKER", "RGB" -> Text(value.ifBlank { "Menunggu data warna" }, style = MaterialTheme.typography.titleMedium, color = activeColor)
-                        "ROOM", "FLOOR", "GROUP" -> Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.MeetingRoom, null, tint = activeColor); Spacer(Modifier.width(8.dp)); Text(value.ifBlank { "Area / grup" }) }
+                        "ROOM", "FLOOR", "GROUP" -> Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.MeetingRoom, null, tint = activeColor); Spacer(Modifier.width(6.dp)); Text(value.ifBlank { "Area / grup" }) }
                         else -> Text(value.ifBlank { "Menunggu data MQTT…" }, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     }
                     if (panel.showValue && panel.componentType !in listOf("SLIDER", "DIMMER", "GAUGE", "SENSOR", "TEXT_DISPLAY", "TEXT", "TIMER", "COLOR_PICKER", "RGB")) {
@@ -441,10 +441,10 @@ private fun AccountsScreen(accounts: List<AccountEntity>, topics: List<TopicGrou
     var dialog by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }; var host by remember { mutableStateOf("") }; var port by remember { mutableStateOf("8883") }; var username by remember { mutableStateOf("") }; var password by remember { mutableStateOf("") }; var websocket by remember { mutableStateOf(false) }; var tls by remember { mutableStateOf(true) }; var topicAccount by remember { mutableStateOf<AccountEntity?>(null) }; var topicName by remember { mutableStateOf("") }; var topicBase by remember { mutableStateOf("") }; var topicSaving by remember { mutableStateOf(false) }; var topicError by remember { mutableStateOf<String?>(null) }
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(horizontal = 16.dp, vertical = 14.dp)) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(horizontal = 12.dp, vertical = 10.dp)) {
         Text("Akun / Broker", style = MaterialTheme.typography.headlineSmall)
         Text("Kelola koneksi broker MQTT dan Topic Group.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
         if (accounts.isEmpty()) {
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -452,21 +452,21 @@ private fun AccountsScreen(accounts: List<AccountEntity>, topics: List<TopicGrou
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Belum ada akun MQTT.", modifier = Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Belum ada akun MQTT.", modifier = Modifier.padding(14.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
             items(accounts) { account ->
                 val connected = account.status == "CONNECTED"
                 val statusColor = if (connected) Color(0xFF16865B) else MaterialTheme.colorScheme.onSurfaceVariant
                 Card(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(20.dp),
                     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                     border = BorderStroke(1.dp, if (connected) statusColor.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outlineVariant),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(account.name, style = MaterialTheme.typography.titleMedium)
@@ -481,11 +481,11 @@ private fun AccountsScreen(accounts: List<AccountEntity>, topics: List<TopicGrou
                                     color = statusColor,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                                 )
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Button(
                                 onClick = { if (connected) vm.disconnect(account) else vm.connect(account) },
                                 shape = RoundedCornerShape(12.dp)
@@ -507,15 +507,15 @@ private fun AccountsScreen(accounts: List<AccountEntity>, topics: List<TopicGrou
                 }
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         Button(onClick = { dialog = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
             Icon(Icons.Default.Add, null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(5.dp))
             Text("Tambah Akun")
         }
     }
     if (dialog) AlertDialog(onDismissRequest = { dialog = false }, title = { Text("Akun MQTT baru") }, text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedTextField(name, { name = it }, label = { Text("Nama akun") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(host, { host = it }, label = { Text("Host broker") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(port, { port = it.filter(Char::isDigit) }, label = { Text("Port") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -531,7 +531,7 @@ private fun AccountsScreen(accounts: List<AccountEntity>, topics: List<TopicGrou
             onDismissRequest = { if (!topicSaving) topicAccount = null },
             title = { Text("Topic Group baru") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Broker: ${account.name}", style = MaterialTheme.typography.labelMedium)
                     OutlinedTextField(
                         value = topicName,
@@ -582,11 +582,11 @@ private fun AccountsScreen(accounts: List<AccountEntity>, topics: List<TopicGrou
 
 @Composable
 private fun MonitoringScreen(components: List<ComponentEntity>, accounts: List<AccountEntity>, values: Map<String, String>) {
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(horizontal = 16.dp, vertical = 14.dp)) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(horizontal = 12.dp, vertical = 10.dp)) {
         Text("Monitoring N2 IOT", style = MaterialTheme.typography.headlineSmall)
         Text("Broker, perangkat, dan status seluruh komponen dinamis.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(12.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Spacer(Modifier.height(8.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             accounts.forEach { account ->
                 val connected = account.status.equals("CONNECTED", true)
                 val statusColor = if (connected) Color(0xFF16865B) else MaterialTheme.colorScheme.onSurfaceVariant
@@ -597,10 +597,10 @@ private fun MonitoringScreen(components: List<ComponentEntity>, accounts: List<A
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.Cloud, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(8.dp))
+                            Spacer(Modifier.width(6.dp))
                             Text(account.name, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
@@ -611,7 +611,7 @@ private fun MonitoringScreen(components: List<ComponentEntity>, accounts: List<A
                                     color = statusColor,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
                                 )
                             }
                         }
@@ -623,15 +623,15 @@ private fun MonitoringScreen(components: List<ComponentEntity>, accounts: List<A
                 }
             }
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Monitoring komponen", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             Text("${components.size} komponen", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         if (components.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Belum ada komponen untuk dipantau.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        } else LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
+        } else LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
             items(components, key = { it.id }) { component ->
                 val raw = values[component.id].orEmpty()
                 val channel = componentChannel(component.payloadOn)
@@ -658,10 +658,10 @@ private fun MonitoringScreen(components: List<ComponentEntity>, accounts: List<A
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(when (component.type.uppercase()) { "TIMER" -> Icons.Default.Timer; "SCHEDULE" -> Icons.Default.Schedule; "RELAY", "SWITCH" -> Icons.Default.Power; else -> Icons.Default.Sensors }, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(10.dp))
+                            Spacer(Modifier.width(8.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(component.name, fontWeight = FontWeight.SemiBold)
                                 Text(component.type.replace('_', ' ') + (channel?.let { " · CH$it" } ?: ""), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -675,7 +675,7 @@ private fun MonitoringScreen(components: List<ComponentEntity>, accounts: List<A
                                     style = MaterialTheme.typography.labelSmall,
                                     color = statusColor,
                                     fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
                                 )
                             }
                         }
@@ -695,13 +695,13 @@ private fun componentChannel(payload: String): Int? = runCatching {
 
 @Composable
 private fun LogsScreen(logs: List<MqttLogEntity>, vm: AppViewModel) {
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(horizontal = 16.dp, vertical = 14.dp)) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(horizontal = 12.dp, vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Log MQTT", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
             TextButton(onClick = vm::clearLogs) { Text("Clear") }
         }
-        Spacer(Modifier.height(8.dp))
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
+        Spacer(Modifier.height(6.dp))
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
             items(logs) { log ->
                 Card(
                     shape = RoundedCornerShape(14.dp),
@@ -710,7 +710,7 @@ private fun LogsScreen(logs: List<MqttLogEntity>, vm: AppViewModel) {
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("${log.direction} · ${log.accountName} · ${log.topic}", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         Text(log.payload, style = MaterialTheme.typography.bodySmall)
                         Text(java.text.DateFormat.getTimeInstance().format(java.util.Date(log.timestamp)), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
@@ -739,13 +739,13 @@ private fun SettingsScreen(vm: AppViewModel) {
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text("Pengaturan", style = MaterialTheme.typography.headlineSmall)
         Text("Tampilan", style = MaterialTheme.typography.titleMedium)
         Text("Mode tema", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("System", "Light", "Dark").forEach { mode ->
                 FilterChip(
                     selected = vm.themeMode.value == mode,
@@ -756,7 +756,7 @@ private fun SettingsScreen(vm: AppViewModel) {
             }
         }
         Text("Warna aksen", style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
             listOf("Cyan", "Lime", "Magenta", "Orange", "Purple", "Blue", "Red").forEach {
                 FilterChip(vm.accent.value == it, { vm.accent.value = it }, label = { Text(it) }, shape = RoundedCornerShape(12.dp))
             }
@@ -772,7 +772,7 @@ private fun SettingsScreen(vm: AppViewModel) {
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
-                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(topic.name, fontWeight = FontWeight.SemiBold)
                         Text(topic.baseTopic, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -784,8 +784,8 @@ private fun SettingsScreen(vm: AppViewModel) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Text("Backup & Restore", style = MaterialTheme.typography.titleMedium)
         Text("Ekspor atau pulihkan akun, topic group, komponen, dan susunan tile dalam satu file JSON.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-        Button(onClick = { exportLauncher.launch("N2IotMqtt-backup.json") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Icon(Icons.Default.FileUpload, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Export konfigurasi JSON") }
-        OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/json", "text/*")) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Icon(Icons.Default.FileDownload, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Import / Restore JSON") }
+        Button(onClick = { exportLauncher.launch("N2IotMqtt-backup.json") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp)) { Icon(Icons.Default.FileUpload, null, modifier = Modifier.size(12.dp)); Spacer(Modifier.width(6.dp)); Text("Export konfigurasi JSON") }
+        OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/json", "text/*")) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp)) { Icon(Icons.Default.FileDownload, null, modifier = Modifier.size(12.dp)); Spacer(Modifier.width(6.dp)); Text("Import / Restore JSON") }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Text("Pemeliharaan", style = MaterialTheme.typography.titleMedium)
         OutlinedButton(onClick = { vm.resetLogs(); notice = "Log MQTT dibersihkan" }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Text("Hapus log MQTT") }
@@ -833,7 +833,7 @@ private fun ComponentEditorDialog(accounts: List<AccountEntity>, topics: List<To
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth().heightIn(max = 760.dp)) {
-            Column(Modifier.fillMaxWidth().padding(18.dp)) {
+            Column(Modifier.fillMaxWidth().padding(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(if (existing == null) "Buat komponen" else "Edit komponen", style = MaterialTheme.typography.titleLarge)
@@ -841,12 +841,12 @@ private fun ComponentEditorDialog(accounts: List<AccountEntity>, topics: List<To
                     }
                     IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Tutup") }
                 }
-                Spacer(Modifier.height(10.dp))
-                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Spacer(Modifier.height(8.dp))
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = runCatching { Color(android.graphics.Color.parseColor(activeColor)) }.getOrDefault(MaterialTheme.colorScheme.primary).copy(alpha = .12f))) {
-                        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(when (type) { "SLIDER", "DIMMER" -> Icons.Default.Tune; "GAUGE", "SENSOR" -> Icons.Default.Speed; "TIMER" -> Icons.Default.Timer; "ROOM", "FLOOR", "GROUP" -> Icons.Default.MeetingRoom; "BUTTON" -> Icons.Default.TouchApp; else -> Icons.Default.Widgets }, null, Modifier.size(34.dp), tint = runCatching { Color(android.graphics.Color.parseColor(activeColor)) }.getOrDefault(MaterialTheme.colorScheme.primary))
-                            Spacer(Modifier.width(12.dp))
+                            Spacer(Modifier.width(8.dp))
                             Column { Text(name.ifBlank { "Preview komponen" }, fontWeight = FontWeight.SemiBold); Text("${type.replace('_', ' ')} · $size", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         }
                     }
@@ -862,16 +862,16 @@ private fun ComponentEditorDialog(accounts: List<AccountEntity>, topics: List<To
                     }
                     Text("TAMPILAN", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                     Text("Ikon", style = MaterialTheme.typography.labelMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) { listOf("widgets", "power", "sensors", "thermostat", "light", "settings", "timer", "devices").forEach { key -> FilterChip(icon == key, { icon = key }, label = { Text(key) }) } }
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) { listOf("widgets", "power", "sensors", "thermostat", "light", "settings", "timer", "devices").forEach { key -> FilterChip(icon == key, { icon = key }, label = { Text(key) }) } }
                     Text("Warna aktif", style = MaterialTheme.typography.labelMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) { colorOptions.forEach { c -> FilterChip(activeColor == c, { activeColor = c }, label = { Text("●") }) } }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { colorOptions.forEach { c -> FilterChip(activeColor == c, { activeColor = c }, label = { Text("●") }) } }
                     Text("KOMUNIKASI MQTT", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                     OutlinedTextField(pub, { pub = it.trim(); error = "" }, label = { Text("Publish Topic (opsional untuk sensor)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(sub, { sub = it.trim(); error = "" }, label = { Text("Subscribe Topic (opsional untuk tombol) ") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     if (needsPublish && type == "SCHEDULE") {
                         val context = LocalContext.current
                         Text("Jadwal harian dikelola ESP32. Saat disimpan, konfigurasi langsung dikirim ke firmware; perubahan dari ESP32 akan disinkronkan kembali melalui state/automation.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("Channel", modifier = Modifier.weight(1f))
                             (1..4).forEach { ch -> FilterChip(selected = scheduleChannel == ch, onClick = { scheduleChannel = ch; jsonPath = "$.channels[${ch - 1}]" }, label = { Text(ch.toString()) }) }
                         }
@@ -885,7 +885,7 @@ private fun ComponentEditorDialog(accounts: List<AccountEntity>, topics: List<To
                         Text("Topic perintah: novia/{deviceId}/cmd/schedule · Status: novia/{deviceId}/state/automation", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else if (needsPublish && type == "TIMER") {
                         Text("TIMER N2 menggunakan pemilih durasi saat tombol Mulai ditekan. Payload JSON dibuat otomatis oleh aplikasi.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("Channel relay", modifier = Modifier.weight(1f))
                             (1..4).forEach { ch -> FilterChip(timerChannel == ch, { timerChannel = ch }, label = { Text("CH$ch") }) }
                         }
@@ -897,14 +897,14 @@ private fun ComponentEditorDialog(accounts: List<AccountEntity>, topics: List<To
                     if (needsSubscribe) {
                         val displayPath = if (type == "SCHEDULE") "$.channels[${scheduleChannel - 1}]" else jsonPath
                         OutlinedTextField(displayPath, { jsonPath = it }, label = { Text(if (type == "SCHEDULE") "JSONPath status channel (otomatis)" else "JSONPath nilai, contoh $.ch1") }, singleLine = true, modifier = Modifier.fillMaxWidth(), readOnly = type == "SCHEDULE")
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedTextField(valueOn, { valueOn = it }, label = { Text("Nilai ON") }, modifier = Modifier.weight(1f))
                             OutlinedTextField(valueOff, { valueOff = it }, label = { Text("Nilai OFF") }, modifier = Modifier.weight(1f))
                         }
                     }
                     if (type in listOf("SLIDER", "DIMMER", "GAUGE", "SENSOR")) {
                         Text("Rentang tampilan", style = MaterialTheme.typography.labelMedium)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedTextField(minValue, { minValue = it }, label = { Text("Min") }, modifier = Modifier.weight(1f))
                             OutlinedTextField(maxValue, { maxValue = it }, label = { Text("Maks") }, modifier = Modifier.weight(1f))
                             OutlinedTextField(unit, { unit = it }, label = { Text("Unit") }, modifier = Modifier.weight(1f))
@@ -912,19 +912,19 @@ private fun ComponentEditorDialog(accounts: List<AccountEntity>, topics: List<To
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(qos, { qos = it.filter(Char::isDigit).take(1) }, label = { Text("QoS 0–2") }, modifier = Modifier.weight(1f))
-                        Spacer(Modifier.width(10.dp))
+                        Spacer(Modifier.width(8.dp))
                         Text("Retained")
                         Switch(retained, { retained = it })
                     }
                     Text("LAYOUT DASHBOARD", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf("1x1", "2x1", "1x2", "2x2").forEach { sz -> FilterChip(size == sz, { size = sz }, label = { Text(sz) }) } }
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) { listOf("1x1", "2x1", "1x2", "2x2").forEach { sz -> FilterChip(size == sz, { size = sz }, label = { Text(sz) }) } }
                     Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(addToDashboard, { addToDashboard = it }); Text("Tampilkan di dashboard") }
                     if (topics.isEmpty()) Text("Buat Topic Group terlebih dahulu.", color = MaterialTheme.colorScheme.error)
                     if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    if (existing != null) OutlinedButton(onClick = onDuplicate, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Icon(Icons.Default.ContentCopy, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Duplikat") }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    if (existing != null) OutlinedButton(onClick = onDuplicate, modifier = Modifier.weight(1f), shape = RoundedCornerShape(8.dp)) { Icon(Icons.Default.ContentCopy, null, modifier = Modifier.size(12.dp)); Spacer(Modifier.width(4.dp)); Text("Duplikat") }
                     OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Batal") }
                     Button(onClick = {
                         when {
