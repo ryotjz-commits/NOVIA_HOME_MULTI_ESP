@@ -22,7 +22,7 @@ class AppRepository(private val dao: AppDao, val mqtt: MqttManager) {
         scope.launch {
             mqtt.incoming.collect { message ->
                 dao.addLog(MqttLogEntity(accountId = message.accountId, accountName = dao.account(message.accountId)?.name.orEmpty(), topic = message.topic, payload = message.payload, direction = "IN"))
-                dao.componentsForAccount(message.accountId).filter { it.subscribeTopic == message.topic }.forEach { component ->
+                dao.componentsForAccount(message.accountId).filter { topicMatches(it.subscribeTopic, message.topic) }.forEach { component ->
                     val value = extractValue(message.payload, component.jsonPath)
                     _values.update { it + (component.id to value) }
                 }
@@ -30,33 +30,54 @@ class AppRepository(private val dao: AppDao, val mqtt: MqttManager) {
         }
     }
 
+
+    // MQTT topic filter matching (+ = one level, # = remaining levels).
+    private fun topicMatches(filter: String, topic: String): Boolean {
+        if (filter.isBlank()) return false
+        val f = filter.split('/')
+        val t = topic.split('/')
+        var i = 0
+        while (i < f.size) {
+            if (f[i] == "#") return i == f.lastIndex
+            if (i >= t.size || (f[i] != "+" && f[i] != t[i])) return false
+            i++
+        }
+        return i == t.size
+    }
+
     private fun extractValue(payload: String, path: String): String {
         if (path.isBlank()) return payload.trim()
         return runCatching {
             var node = JsonParser.parseString(payload)
-            path.removePrefix("$").split('.').filter { it.isNotBlank() }.forEach { key -> node = node.asJsonObject.get(key) ?: return "" }
-            if (node.isJsonPrimitive) node.asString else node.toString()
+            // Supports paths such as $.ch1, $.channels[0].timerActive and $.data.value.
+            val tokens = Regex("([A-Za-z0-9_-]+)|\\[(\\d+)\\]")
+                .findAll(path.removePrefix("$"))
+                .map { it.groupValues[1].ifBlank { it.groupValues[2] } }
+            for (token in tokens) {
+                node = if (token.all(Char::isDigit)) node.asJsonArray.get(token.toInt())
+                    else node.asJsonObject.get(token) ?: return ""
+            }
+            if (node.isJsonNull) "" else if (node.isJsonPrimitive) node.asString else node.toString()
         }.getOrDefault(payload.trim()) // Payload invalid tidak boleh membuat aplikasi crash.
     }
 
-    suspend fun seedIfEmpty() {
-        if (dao.accounts().first().isNotEmpty()) return
-        val accountId = UUID.randomUUID().toString()
-        val topicId = UUID.randomUUID().toString()
-        dao.saveAccount(AccountEntity(accountId, "Contoh EMQX", "broker.hivemq.com", 1883, clientId = "n2-${UUID.randomUUID()}"))
-        dao.saveTopic(TopicGroupEntity(topicId, accountId, "Relay ESP1", "novia/esp1"))
-        (1..4).forEach { ch ->
-            val componentId = UUID.randomUUID().toString()
-            dao.saveComponent(ComponentEntity(componentId, topicId, "Lampu $ch", publishTopic = "novia/esp1/cmd/relay", subscribeTopic = "novia/esp1/state/relay", payloadOn = "{\"ch$ch\":1}", payloadOff = "{\"ch$ch\":0}", payloadFormat = "JSON", jsonPath = "$.ch$ch", valueOn = "1", valueOff = "0"))
-            dao.savePanel(PanelEntity(UUID.randomUUID().toString(), componentId, sortOrder = ch - 1))
-        }
-    }
+    // Tidak membuat akun/perangkat contoh otomatis. Dashboard dimulai kosong dan
+    // seluruh widget dibuat dari konfigurasi pengguna.
+    suspend fun seedIfEmpty() = Unit
 
     suspend fun saveAccount(item: AccountEntity) = dao.saveAccount(item)
     suspend fun component(id: String) = dao.component(id)
     suspend fun accountIdForComponent(id: String): String? = dao.componentsForAllAccounts().firstOrNull { it.id == id }?.let { dao.accountIdForTopic(it.topicGroupId) }
     suspend fun saveComponent(item: ComponentEntity) = dao.saveComponent(item)
+    suspend fun deleteComponent(item: ComponentEntity) = dao.deleteComponent(item)
+    suspend fun saveTopic(item: TopicGroupEntity) = dao.saveTopic(item)
+    suspend fun deleteTopic(item: TopicGroupEntity) = dao.deleteTopic(item)
+    suspend fun deletePanel(panelId: String) = dao.panelById(panelId)?.let { dao.deletePanel(it) }
     suspend fun clearLogs() = dao.clearLogs()
+    suspend fun logOutbound(accountId: String, topic: String, payload: String) {
+        val account = dao.account(accountId)
+        dao.addLog(MqttLogEntity(accountId = accountId, accountName = account?.name.orEmpty(), topic = topic, payload = payload, direction = "OUT"))
+    }
 
     data class Backup(val version: Int = 1, val accounts: List<AccountEntity>, val topics: List<TopicGroupEntity>, val components: List<ComponentEntity>, val panels: List<PanelEntity>)
     private data class BackupImport(

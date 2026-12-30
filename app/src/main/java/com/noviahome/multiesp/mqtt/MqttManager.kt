@@ -15,7 +15,9 @@ import kotlin.math.min
 /** Satu client independen untuk setiap akun/broker. */
 class MqttManager(private val dao: AppDao) {
     data class Incoming(val accountId: String, val topic: String, val payload: String)
-    private data class Session(val client: Mqtt3AsyncClient, var reconnectJob: Job? = null)
+    private data class Session(val client: Mqtt3AsyncClient, var reconnectJob: Job? = null) {
+        val subscriptions = ConcurrentHashMap<String, Int>()
+    }
     private val sessions = ConcurrentHashMap<String, Session>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _incoming = MutableSharedFlow<Incoming>(extraBufferCapacity = 128)
@@ -41,7 +43,7 @@ class MqttManager(private val dao: AppDao) {
                 .password(account.password.toByteArray()).applySimpleAuth().send() else builder.send()
             future.get()
             dao.saveAccount(account.copy(status = "CONNECTED"))
-            subscribeAll(account.id, client)
+            subscribeAll(account.id, session)
             scheduleReconnect(account.id)
         } catch (e: Exception) {
             dao.saveAccount(account.copy(status = "ERROR"))
@@ -50,15 +52,33 @@ class MqttManager(private val dao: AppDao) {
         }
     }
 
-    private suspend fun subscribeAll(accountId: String, client: Mqtt3AsyncClient) {
-        dao.componentsForAccount(accountId).map { it.subscribeTopic.trim() }.filter { it.isNotEmpty() }.distinct().forEach { topic ->
-            client.subscribeWith().topicFilter(topic).qos(MqttQos.AT_LEAST_ONCE).callback { msg ->
+    private suspend fun subscribeAll(accountId: String, session: Session) {
+        val client = session.client
+        val desired = dao.componentsForAccount(accountId)
+            .filter { it.subscribeTopic.isNotBlank() }
+            .groupBy { it.subscribeTopic.trim() }
+            .mapValues { (_, components) -> components.maxOf { it.qos }.coerceIn(0, 2) }
+
+        // Remove obsolete filters and re-subscribe only when QoS changed.
+        session.subscriptions.keys.toList().forEach { topic ->
+            val oldQos = session.subscriptions[topic]
+            val newQos = desired[topic]
+            if (newQos == null || newQos != oldQos) {
+                runCatching { client.unsubscribeWith().topicFilter(topic).send().get() }
+                session.subscriptions.remove(topic)
+            }
+        }
+        desired.forEach { (topic, requestedQos) ->
+            if (session.subscriptions.containsKey(topic)) return@forEach
+            val subscribeQos = when (requestedQos) { 1 -> MqttQos.AT_LEAST_ONCE; 2 -> MqttQos.EXACTLY_ONCE; else -> MqttQos.AT_MOST_ONCE }
+            client.subscribeWith().topicFilter(topic).qos(subscribeQos).callback { msg ->
                 val payload = msg.payload.orElse(ByteBuffer.allocate(0)).duplicate()
                 val bytes = ByteArray(payload.remaining())
                 payload.get(bytes)
                 val body = String(bytes, StandardCharsets.UTF_8)
                 _incoming.tryEmit(Incoming(accountId, msg.topic.toString(), body))
             }.send().get()
+            session.subscriptions[topic] = requestedQos
         }
     }
 
@@ -76,7 +96,8 @@ class MqttManager(private val dao: AppDao) {
                         if (account.username.isNotBlank()) b.simpleAuth().username(account.username).password(account.password.toByteArray()).applySimpleAuth().send().get()
                         else b.send().get()
                         dao.saveAccount(account.copy(status = "CONNECTED"))
-                        subscribeAll(accountId, session.client)
+                        session.subscriptions.clear()
+                        subscribeAll(accountId, session)
                         delayMs = 2_000L
                     }
                 } catch (_: Exception) {
@@ -100,6 +121,11 @@ class MqttManager(private val dao: AppDao) {
         session.reconnectJob?.cancel()
         runCatching { session.client.disconnect().get() }
         dao.account(accountId)?.let { dao.saveAccount(it.copy(status = "DISCONNECTED")) }
+    }
+
+    suspend fun refreshSubscriptions(accountId: String) {
+        val session = sessions[accountId] ?: return
+        if (session.client.state.isConnected) subscribeAll(accountId, session)
     }
 
     fun isConnected(accountId: String): Boolean = sessions[accountId]?.client?.state?.isConnected == true

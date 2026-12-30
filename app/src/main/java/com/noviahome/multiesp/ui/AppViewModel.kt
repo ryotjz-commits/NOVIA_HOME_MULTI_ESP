@@ -18,8 +18,8 @@ class AppViewModel(private val repo: AppRepository) : ViewModel() {
     val darkMode = MutableStateFlow(false)
     val accent = MutableStateFlow("Cyan")
     init { viewModelScope.launch { repo.seedIfEmpty() } }
-    fun saveAccount(name: String, host: String, port: Int, username: String, password: String, useWebSocket: Boolean = false) = viewModelScope.launch {
-        val item = AccountEntity(UUID.randomUUID().toString(), name, host, port, username, password, "n2-${UUID.randomUUID()}", useWebSocket = useWebSocket)
+    fun saveAccount(name: String, host: String, port: Int, username: String, password: String, useWebSocket: Boolean = false, useSSL: Boolean = true) = viewModelScope.launch {
+        val item = AccountEntity(UUID.randomUUID().toString(), name, host, port, username, password, "n2-${UUID.randomUUID()}", useSSL = useSSL, useWebSocket = useWebSocket)
         repo.mqtt.let { /* koneksi dikelola setelah akun tersimpan */ }
         // Simpan lewat DAO melalui repository helper.
         repo.saveAccount(item)
@@ -31,9 +31,20 @@ class AppViewModel(private val repo: AppRepository) : ViewModel() {
         val current = values.value[componentId]
         val on = current == component.valueOn
         val accountId = repo.accountIdForComponent(componentId) ?: return@launch
-        runCatching { repo.mqtt.publish(accountId, component, if (on) component.payloadOff else component.payloadOn) }
+        val payload = if (on) component.payloadOff else component.payloadOn
+        runCatching { repo.mqtt.publish(accountId, component, payload); repo.logOutbound(accountId, component.publishTopic, payload) }
     }
     fun addPanel(componentId: String) = viewModelScope.launch { repo.addPanel(componentId) }
+    fun loadComponent(id: String, onLoaded: (ComponentEntity?) -> Unit) = viewModelScope.launch { onLoaded(repo.component(id)) }
+    fun deletePanel(panelId: String) = viewModelScope.launch { repo.deletePanel(panelId) }
+    fun deleteComponent(component: ComponentEntity) = viewModelScope.launch { repo.deleteComponent(component) }
+    fun saveTopic(topic: TopicGroupEntity) = viewModelScope.launch { repo.saveTopic(topic) }
+    fun deleteTopic(topic: TopicGroupEntity) = viewModelScope.launch { repo.deleteTopic(topic) }
+    fun publishValue(componentId: String, payload: String) = viewModelScope.launch {
+        val component = repo.component(componentId) ?: return@launch
+        val accountId = repo.accountIdForComponent(componentId) ?: return@launch
+        runCatching { repo.mqtt.publish(accountId, component, payload); repo.logOutbound(accountId, component.publishTopic, payload) }
+    }
     fun clearLogs() = viewModelScope.launch { repo.clearLogs() }
     fun exportJson(onReady: (String) -> Unit) = viewModelScope.launch { runCatching { repo.exportJson() }.onSuccess(onReady) }
     fun importJson(json: String, onResult: (Result<Unit>) -> Unit) = viewModelScope.launch { onResult(runCatching { repo.importJson(json) }) }
@@ -42,6 +53,7 @@ class AppViewModel(private val repo: AppRepository) : ViewModel() {
     fun saveComponent(component: ComponentEntity, addToDashboard: Boolean, tileSize: String = "1x1") = viewModelScope.launch {
         repo.saveComponent(component)
         if (addToDashboard) repo.addPanel(component.id, tileSize)
+        repo.accountIdForComponent(component.id)?.let { repo.mqtt.refreshSubscriptions(it) }
     }
     companion object {
         fun factory(repo: AppRepository) = object : ViewModelProvider.Factory {

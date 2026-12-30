@@ -33,7 +33,7 @@ data class ComponentEntity(
     @PrimaryKey val id: String,
     val topicGroupId: String,
     val name: String,
-    val type: String = "SWITCH",
+    val type: String = "TEXT_DISPLAY",
     val publishTopic: String = "",
     val subscribeTopic: String = "",
     val payloadOn: String = "ON",
@@ -47,7 +47,7 @@ data class ComponentEntity(
     val unit: String = "",
     val qos: Int = 0,
     val retained: Boolean = false,
-    val icon: String = "lightbulb",
+    val icon: String = "widgets",
     val colorActive: String = "#00BCD4",
     val colorInactive: String = "#64748B"
 )

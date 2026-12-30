@@ -31,11 +31,12 @@ interface AppDao {
     @Query("SELECT accountId FROM topic_groups WHERE id=:topicId") suspend fun accountIdForTopic(topicId: String): String?
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveComponent(item: ComponentEntity)
     @Delete suspend fun deleteComponent(item: ComponentEntity)
-    @Query("SELECT p.*, c.name AS componentName, c.type AS componentType, c.icon AS componentIcon, c.colorActive AS activeColor, c.valueOn AS valueOn, a.name AS accountName FROM panels p JOIN components c ON p.componentId=c.id JOIN topic_groups t ON c.topicGroupId=t.id JOIN accounts a ON t.accountId=a.id ORDER BY p.sortOrder") fun dashboard(): Flow<List<PanelWithComponent>>
+    @Query("SELECT p.*, c.name AS componentName, c.type AS componentType, c.icon AS componentIcon, c.colorActive AS activeColor, c.valueOn AS valueOn, a.name AS accountName, c.icon AS icon, c.colorInactive AS colorInactive, c.minValue AS minValue, c.maxValue AS maxValue, c.unit AS unit, c.publishTopic AS publishTopic, c.subscribeTopic AS subscribeTopic, c.payloadOn AS payloadOn, c.payloadOff AS payloadOff, c.valueOff AS valueOff, c.qos AS qos, c.retained AS retained FROM panels p JOIN components c ON p.componentId=c.id JOIN topic_groups t ON c.topicGroupId=t.id JOIN accounts a ON t.accountId=a.id ORDER BY p.sortOrder") fun dashboard(): Flow<List<PanelWithComponent>>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun savePanel(item: PanelEntity)
     @Delete suspend fun deletePanel(item: PanelEntity)
     @Query("UPDATE panels SET sortOrder=:order, size=:size WHERE id=:id") suspend fun updatePanelLayout(id: String, order: Int, size: String)
     @Query("SELECT * FROM panels WHERE componentId=:componentId LIMIT 1") suspend fun panelForComponent(componentId: String): PanelEntity?
+    @Query("SELECT * FROM panels WHERE id=:id LIMIT 1") suspend fun panelById(id: String): PanelEntity?
     @Insert suspend fun addLog(item: MqttLogEntity)
     @Query("SELECT * FROM mqtt_logs ORDER BY timestamp DESC LIMIT 500") fun logs(): Flow<List<MqttLogEntity>>
     @Query("DELETE FROM mqtt_logs") suspend fun clearLogs()
@@ -45,5 +46,5 @@ data class PanelWithComponent(
     val id: String, val componentId: String, val size: String, val sortOrder: Int,
     val showLabel: Boolean, val showValue: Boolean, val customLabel: String,
     val componentName: String, val componentType: String, val componentIcon: String, val activeColor: String,
-    val valueOn: String, val accountName: String
+    val valueOn: String, val accountName: String, val icon: String, val colorInactive: String, val minValue: Float, val maxValue: Float, val unit: String, val publishTopic: String, val subscribeTopic: String, val payloadOn: String, val payloadOff: String, val valueOff: String, val qos: Int, val retained: Boolean
 )
