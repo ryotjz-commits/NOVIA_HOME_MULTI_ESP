@@ -3,6 +3,7 @@ package com.noviahome.multiesp
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.noviahome.multiesp.data.local.AppDatabase
 import com.noviahome.multiesp.data.repository.AppRepository
