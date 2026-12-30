@@ -62,9 +62,6 @@ class AppViewModel(
                 savedAccounts.forEach { account ->
                     runCatching { repo.mqtt.connect(account) }
                 }
-                if (repo.mqtt.connectedCount() == 0) {
-                    appContext.stopService(Intent(appContext, MqttForegroundService::class.java))
-                }
             }
         }
     }
@@ -80,7 +77,8 @@ class AppViewModel(
             ContextCompat.startForegroundService(appContext, intent)
             repo.mqtt.connect(account)
         }.onFailure {
-            if (repo.mqtt.connectedCount() == 0) appContext.stopService(Intent(appContext, MqttForegroundService::class.java))
+            // Jangan hentikan foreground service saat percobaan pertama gagal.
+            // MqttManager masih menjalankan retry otomatis di background.
         }
     }
     fun disconnect(account: AccountEntity) = viewModelScope.launch {

@@ -13,6 +13,7 @@ import kotlinx.coroutines.sync.withLock
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import kotlin.math.min
 
 /** Satu client independen untuk setiap akun/broker. */
@@ -46,7 +47,7 @@ class MqttManager(private val dao: AppDao) {
             val builder = client.connectWith().cleanSession(account.cleanSession).keepAlive(account.keepAlive.coerceIn(10, 65535))
             val future = if (account.username.isNotBlank()) builder.simpleAuth().username(account.username)
                 .password(account.password.toByteArray()).applySimpleAuth().send() else builder.send()
-            future.get()
+            future.get(15, TimeUnit.SECONDS)
             dao.updateAccountStatus(account.id, "CONNECTED")
             subscribeAll(account.id, session)
             scheduleReconnect(account.id)
@@ -69,7 +70,7 @@ class MqttManager(private val dao: AppDao) {
             val oldQos = session.subscriptions[topic]
             val newQos = desired[topic]
             if (newQos == null || newQos != oldQos) {
-                runCatching { session.client.unsubscribeWith().topicFilter(topic).send().get() }
+                runCatching { session.client.unsubscribeWith().topicFilter(topic).send().get(8, TimeUnit.SECONDS) }
                 session.subscriptions.remove(topic)
             }
         }
@@ -81,10 +82,34 @@ class MqttManager(private val dao: AppDao) {
                 val bytes = ByteArray(payload.remaining())
                 payload.get(bytes)
                 _incoming.tryEmit(Incoming(accountId, msg.topic.toString(), String(bytes, StandardCharsets.UTF_8)))
-            }.send().get()
+            }.send().get(10, TimeUnit.SECONDS)
             session.subscriptions[topic] = requestedQos
         }
+        // Setelah seluruh state topic tersubscribe, minta ESP32 mengirim snapshot terbaru.
+        // Firmware menyimpan state retained, tetapi permintaan eksplisit juga memulihkan
+        // dashboard ketika retained state broker tertinggal atau sesi baru saja pulih.
+        publishStateSync(session, desired.keys)
         session.subscriptionsReady = true
+    }
+
+    private fun publishStateSync(session: Session, subscribedTopics: Set<String>) {
+        if (!session.client.state.isConnected) return
+        val deviceBases = subscribedTopics.mapNotNull { topic ->
+            if (topic.contains('+') || topic.contains('#')) null
+            else topic.substringBefore("/state/", "").takeIf { it.isNotBlank() && it != topic }
+        }.toSet()
+        deviceBases.forEach { base ->
+            val payload = "{\"requestId\":\"app-sync-${System.nanoTime()}\"}"
+            runCatching {
+                session.client.publishWith()
+                    .topic("$base/cmd/sync")
+                    .payload(payload.toByteArray(StandardCharsets.UTF_8))
+                    .qos(MqttQos.AT_LEAST_ONCE)
+                    .retain(false)
+                    .send()
+                    .get(8, TimeUnit.SECONDS)
+            }
+        }
     }
 
     private fun scheduleReconnect(accountId: String) {
@@ -99,8 +124,8 @@ class MqttManager(private val dao: AppDao) {
                     if (!session.client.state.isConnected) {
                         dao.updateAccountStatus(account.id, "CONNECTING")
                         val b = session.client.connectWith().cleanSession(account.cleanSession).keepAlive(account.keepAlive.coerceIn(10, 65535))
-                        if (account.username.isNotBlank()) b.simpleAuth().username(account.username).password(account.password.toByteArray()).applySimpleAuth().send().get()
-                        else b.send().get()
+                        if (account.username.isNotBlank()) b.simpleAuth().username(account.username).password(account.password.toByteArray()).applySimpleAuth().send().get(15, TimeUnit.SECONDS)
+                        else b.send().get(15, TimeUnit.SECONDS)
                         session.subscriptionMutex.withLock {
                             session.subscriptions.clear()
                             session.subscriptionsReady = false
@@ -124,13 +149,13 @@ class MqttManager(private val dao: AppDao) {
         val client = sessions[accountId]?.client ?: error("Akun belum terhubung")
         require(client.state.isConnected) { "Koneksi MQTT terputus" }
         val qos = when (component.qos.coerceIn(0, 2)) { 1 -> MqttQos.AT_LEAST_ONCE; 2 -> MqttQos.EXACTLY_ONCE; else -> MqttQos.AT_MOST_ONCE }
-        client.publishWith().topic(component.publishTopic).payload(payload.toByteArray()).qos(qos).retain(component.retained).send().get()
+        client.publishWith().topic(component.publishTopic).payload(payload.toByteArray()).qos(qos).retain(component.retained).send().get(10, TimeUnit.SECONDS)
     }
 
     suspend fun disconnect(accountId: String) = withContext(Dispatchers.IO) {
         val session = sessions.remove(accountId) ?: return@withContext
         session.reconnectJob?.cancel()
-        runCatching { session.client.disconnect().get() }
+        runCatching { session.client.disconnect().get(5, TimeUnit.SECONDS) }
         dao.updateAccountStatus(accountId, "DISCONNECTED")
     }
 
