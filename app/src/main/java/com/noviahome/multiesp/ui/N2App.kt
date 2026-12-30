@@ -42,9 +42,11 @@ import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.Dialog
 import androidx.navigation.compose.*
 import com.noviahome.multiesp.data.local.*
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.util.UUID
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun N2App(vm: AppViewModel) {
     val nav = rememberNavController()
@@ -54,58 +56,86 @@ fun N2App(vm: AppViewModel) {
     val values by vm.values.collectAsState()
     var showEditor by remember { mutableStateOf(false) }
     var selectedComponent by remember { mutableStateOf<ComponentEntity?>(null) }
-    val currentRoute = nav.currentBackStackEntryAsState().value?.destination?.route
+    var fabVisible by remember { mutableStateOf(false) }
+    val currentRoute = nav.currentBackStackEntryAsState().value?.destination?.route ?: "dashboard"
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    val routes = listOf("dashboard", "monitoring", "accounts", "logs", "settings")
+    val labels = listOf("Dashboard", "Monitoring", "Akun MQTT", "Log Aktivitas", "Pengaturan")
+    val icons = listOf(Icons.Default.Dashboard, Icons.Default.MonitorHeart, Icons.Default.Cloud, Icons.Default.Terminal, Icons.Default.Settings)
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        bottomBar = {
-            NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surface,
-                tonalElevation = 0.dp,
-                modifier = Modifier.height(64.dp).drawBehindBorderTop(MaterialTheme.colorScheme.outlineVariant)
-            ) {
-                listOf("Dashboard", "Monitoring", "Akun", "Log", "Pengaturan").forEachIndexed { index, label ->
-                    val routes = listOf("dashboard", "monitoring", "accounts", "logs", "settings")
-                    val icons = listOf(Icons.Default.Dashboard, Icons.Default.MonitorHeart, Icons.Default.Cloud, Icons.Default.Terminal, Icons.Default.Settings)
-                    val selected = currentRoute == routes[index]
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = { nav.navigate(routes[index]) { launchSingleTop = true } },
-                        icon = { Icon(icons[index], contentDescription = label, modifier = Modifier.size(20.dp)) },
-                        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                            indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = true,
+        drawerContent = {
+            ModalDrawerSheet(modifier = Modifier.widthIn(min = 250.dp, max = 310.dp)) {
+                Column(Modifier.fillMaxWidth().padding(20.dp)) {
+                    Text("NOVIA HOME", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text("N2 IOT MQTT", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                routes.forEachIndexed { index, route ->
+                    NavigationDrawerItem(
+                        label = { Text(labels[index]) },
+                        icon = { Icon(icons[index], contentDescription = null) },
+                        selected = currentRoute == route,
+                        onClick = {
+                            nav.navigate(route) { launchSingleTop = true; popUpTo("dashboard") { saveState = true }; restoreState = true }
+                            fabVisible = false
+                            scope.launch { drawerState.close() }
+                        },
+                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                     )
                 }
-            }
-        },
-        floatingActionButton = {
-            if (currentRoute == "dashboard") {
-                FloatingActionButton(
-                    onClick = { showEditor = true },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    shape = RoundedCornerShape(16.dp),
-                    elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp)
-                ) {
-                    Icon(Icons.Default.Add, "Tambah panel")
-                }
+                Spacer(Modifier.weight(1f))
+                Text("Smart control, simplified", modifier = Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
             }
         }
-    ) { padding ->
-        NavHost(navController = nav, startDestination = "dashboard", modifier = Modifier.padding(padding)) {
-            composable("dashboard") {
-                DashboardScreen(accounts, panels, values, vm, onAdd = { showEditor = true }, onEdit = { id -> vm.loadComponent(id) { selectedComponent = it; if (it != null) showEditor = true } })
+    ) {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            topBar = {
+                CenterAlignedTopAppBar(
+                    title = { Text(labels.getOrElse(routes.indexOf(currentRoute)) { "NOVIA HOME" }, fontWeight = FontWeight.SemiBold) },
+                    navigationIcon = { IconButton(onClick = { scope.launch { drawerState.open() } }) { Icon(Icons.Default.Menu, "Buka sidebar") } },
+                    actions = {
+                        IconButton(onClick = {
+                            val currentlyDark = vm.themeMode.value == "Dark" || (vm.themeMode.value == "System" && vm.darkMode.value)
+                            val nextDark = !currentlyDark
+                            vm.darkMode.value = nextDark
+                            vm.themeMode.value = if (nextDark) "Dark" else "Light"
+                        }) {
+                            Icon(if (vm.themeMode.value == "Dark" || (vm.themeMode.value == "System" && vm.darkMode.value)) Icons.Default.LightMode else Icons.Default.DarkMode, "Ganti tema")
+                        }
+                    }
+                )
+            },
+            floatingActionButton = {
+                AnimatedVisibility(visible = currentRoute == "dashboard" && fabVisible, enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
+                    SmallFloatingActionButton(
+                        onClick = { showEditor = true },
+                        modifier = Modifier.size(42.dp),
+                        shape = CircleShape,
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 2.dp)
+                    ) { Icon(Icons.Default.Add, "Tambah komponen", modifier = Modifier.size(20.dp)) }
+                }
             }
-            composable("monitoring") { MonitoringScreen(vm.components.collectAsState().value, accounts, values) }
-            composable("accounts") { AccountsScreen(accounts, vm.topics.collectAsState().value, vm) }
-            composable("logs") { LogsScreen(logs, vm) }
-            composable("settings") { SettingsScreen(vm) }
+        ) { padding ->
+            NavHost(navController = nav, startDestination = "dashboard", modifier = Modifier.padding(padding)) {
+                composable("dashboard") {
+                    DashboardScreen(accounts, panels, values, vm,
+                        onAdd = { showEditor = true },
+                        onEdit = { id -> vm.loadComponent(id) { selectedComponent = it; if (it != null) showEditor = true } },
+                        onScrollActive = { fabVisible = it }
+                    )
+                }
+                composable("monitoring") { MonitoringScreen(vm.components.collectAsState().value, accounts, values) }
+                composable("accounts") { AccountsScreen(accounts, vm.topics.collectAsState().value, vm) }
+                composable("logs") { LogsScreen(logs, vm) }
+                composable("settings") { SettingsScreen(vm) }
+            }
         }
     }
     if (showEditor) ComponentEditorDialog(accounts, vm.topics.collectAsState().value, selectedComponent, onDuplicate = { selectedComponent?.let { vm.cloneComponent(it.id) }; showEditor = false; selectedComponent = null }, onDismiss = { showEditor = false; selectedComponent = null }, onSave = { component, add, size -> vm.saveComponent(component, add, size); showEditor = false; selectedComponent = null })
@@ -121,7 +151,7 @@ private fun Modifier.drawBehindBorderTop(color: Color) = this.drawBehind {
 }
 
 @Composable
-private fun DashboardScreen(accounts: List<AccountEntity>, panels: List<PanelWithComponent>, values: Map<String, String>, vm: AppViewModel, onAdd: () -> Unit, onEdit: (String) -> Unit) {
+private fun DashboardScreen(accounts: List<AccountEntity>, panels: List<PanelWithComponent>, values: Map<String, String>, vm: AppViewModel, onAdd: () -> Unit, onEdit: (String) -> Unit, onScrollActive: (Boolean) -> Unit) {
     var accountFilter by remember { mutableStateOf("Semua") }
     val visiblePanels = if (accountFilter == "Semua") panels else panels.filter { it.accountName == accountFilter }
     Column(
@@ -130,30 +160,6 @@ private fun DashboardScreen(accounts: List<AccountEntity>, panels: List<PanelWit
             .background(MaterialTheme.colorScheme.background)
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.weight(1f)) {
-                Text("N2 IOT MQTT", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onBackground)
-                Text("Smart control, simplified", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-            }
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
-                IconButton(onClick = {
-                    val currentlyDark = vm.themeMode.value == "Dark" || (vm.themeMode.value == "System" && vm.darkMode.value)
-                    val nextDark = !currentlyDark
-                    vm.darkMode.value = nextDark
-                    vm.themeMode.value = if (nextDark) "Dark" else "Light"
-                }) {
-                    Icon(
-                        if (vm.themeMode.value == "Dark" || (vm.themeMode.value == "System" && vm.darkMode.value)) Icons.Default.LightMode else Icons.Default.DarkMode,
-                        contentDescription = "Tema",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-        }
         Spacer(Modifier.height(10.dp))
         Text("BROKER", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(
@@ -240,18 +246,28 @@ private fun DashboardScreen(accounts: List<AccountEntity>, panels: List<PanelWit
                 }
             }
         } else {
-            LazyVerticalGridCompat(visiblePanels, values, vm, onEdit)
+            LazyVerticalGridCompat(visiblePanels, values, vm, onEdit, onScrollActive)
         }
     }
 }
 
 @Composable
-private fun LazyVerticalGridCompat(panels: List<PanelWithComponent>, values: Map<String, String>, vm: AppViewModel, onEdit: (String) -> Unit) {
+private fun LazyVerticalGridCompat(panels: List<PanelWithComponent>, values: Map<String, String>, vm: AppViewModel, onEdit: (String) -> Unit, onScrollActive: (Boolean) -> Unit) {
+    val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    LaunchedEffect(gridState.isScrollInProgress) {
+        if (gridState.isScrollInProgress) {
+            onScrollActive(true)
+        } else {
+            kotlinx.coroutines.delay(1800)
+            onScrollActive(false)
+        }
+    }
     androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
         columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(minSize = 132.dp),
         contentPadding = PaddingValues(bottom = 72.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        state = gridState
     ) {
         items(panels.size, key = { panels[it].id }, span = { index ->
             androidx.compose.foundation.lazy.grid.GridItemSpan(if (panels[index].size.startsWith("2x")) maxLineSpan else 1)
