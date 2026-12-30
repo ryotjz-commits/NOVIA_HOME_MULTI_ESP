@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.Flow
 interface AppDao {
     @Query("SELECT * FROM accounts ORDER BY name") fun accounts(): Flow<List<AccountEntity>>
     @Query("SELECT * FROM accounts WHERE id=:id") suspend fun account(id: String): AccountEntity?
+    @Query("UPDATE accounts SET status = 'DISCONNECTED'") suspend fun resetConnectionStatuses()
     @Query("DELETE FROM panels") suspend fun clearPanels()
     @Query("DELETE FROM components") suspend fun clearComponents()
     @Query("DELETE FROM topic_groups") suspend fun clearTopics()
@@ -17,7 +18,7 @@ interface AppDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveComponents(items: List<ComponentEntity>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun savePanels(items: List<PanelEntity>)
     @Query("SELECT * FROM topic_groups") suspend fun allTopicRows(): List<TopicGroupEntity>
-    @Query("SELECT * FROM panels") suspend fun allPanels(): List<PanelEntity>
+    @Query("SELECT * FROM panels ORDER BY sortOrder ASC") suspend fun allPanels(): List<PanelEntity>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveAccount(item: AccountEntity)
     @Delete suspend fun deleteAccount(item: AccountEntity)
     @Query("SELECT * FROM topic_groups WHERE accountId=:accountId ORDER BY name") fun topics(accountId: String): Flow<List<TopicGroupEntity>>

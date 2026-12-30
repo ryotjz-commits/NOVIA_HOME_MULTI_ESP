@@ -1,8 +1,6 @@
 package com.noviahome.multiesp.ui
 
 import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -13,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.ui.window.Dialog
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.Color
@@ -96,58 +95,75 @@ private fun DashboardScreen(accounts: List<AccountEntity>, panels: List<PanelWit
 
 @Composable
 private fun LazyVerticalGridCompat(panels: List<PanelWithComponent>, values: Map<String, String>, vm: AppViewModel, onEdit: (String) -> Unit) {
-    // Geser tile ke atas/bawah untuk mengubah urutan; ukuran dapat diubah dari menu tile.
-    androidx.compose.foundation.lazy.grid.LazyVerticalGrid(columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(2), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        items(panels.size, span = { index -> androidx.compose.foundation.lazy.grid.GridItemSpan(if (panels[index].size.startsWith("2x")) 2 else 1) }) { index ->
+    androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+        columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(minSize = 156.dp),
+        contentPadding = PaddingValues(bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        items(panels.size, key = { panels[it].id }, span = { index ->
+            androidx.compose.foundation.lazy.grid.GridItemSpan(if (panels[index].size.startsWith("2x")) maxLineSpan else 1)
+        }) { index ->
             val panel = panels[index]
             val value = values[panel.componentId].orEmpty()
             val active = value.isNotBlank() && (value.equals(panel.valueOn, true) || value.equals("true", true) || value.equals("ON", true))
-            var dragY by remember(panel.id) { mutableFloatStateOf(0f) }
             var menu by remember(panel.id) { mutableStateOf(false) }
             val activeColor = runCatching { Color(android.graphics.Color.parseColor(panel.activeColor)) }.getOrDefault(MaterialTheme.colorScheme.primary)
             val numeric = value.toFloatOrNull()
-            Card(shape = RoundedCornerShape(20.dp), elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+            val tileHeight = when (panel.size) { "1x2", "2x2" -> 210.dp; else -> 164.dp }
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.pointerInput(panel.id, panels.size) { detectDragGestures(onDrag = { change, amount -> change.consume(); dragY += amount.y }, onDragEnd = { if (dragY < -24f) vm.movePanel(panel, -1) else if (dragY > 24f) vm.movePanel(panel, 1); dragY = 0f }) }) {
-                Column(Modifier.fillMaxWidth().height(if (panel.size == "1x2" || panel.size == "2x2") 190.dp else 154.dp).padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.fillMaxWidth().heightIn(min = tileHeight).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(componentIcon(panel.icon), null, tint = activeColor, modifier = Modifier.size(22.dp))
-                        Spacer(Modifier.width(6.dp))
+                        Surface(shape = RoundedCornerShape(12.dp), color = activeColor.copy(alpha = .12f)) {
+                            Icon(componentIcon(panel.icon), null, tint = activeColor, modifier = Modifier.padding(8.dp).size(20.dp))
+                        }
+                        Spacer(Modifier.width(9.dp))
                         Column(Modifier.weight(1f)) {
                             if (panel.showLabel) Text(panel.customLabel.ifBlank { panel.componentName }, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                            Text(panel.componentType.replace('_',' '), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(panel.componentType.replace('_',' '), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                         }
-                        Box { IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Opsi komponen") }
+                        Box {
+                            IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Opsi komponen") }
                             DropdownMenu(menu, { menu = false }) {
                                 DropdownMenuItem(text = { Text("Edit konfigurasi") }, onClick = { menu = false; onEdit(panel.componentId) })
-                                DropdownMenuItem(text = { Text("Hapus dari dashboard") }, onClick = { vm.deletePanel(panel.id); menu = false })
+                                DropdownMenuItem(text = { Text("Pindah ke atas") }, onClick = { menu = false; vm.movePanel(panel, -1) })
+                                DropdownMenuItem(text = { Text("Pindah ke bawah") }, onClick = { menu = false; vm.movePanel(panel, 1) })
                                 listOf("1x1", "2x1", "1x2", "2x2").forEach { sz -> DropdownMenuItem(text = { Text("Ukuran $sz") }, onClick = { vm.resizePanel(panel, sz); menu = false }) }
+                                DropdownMenuItem(text = { Text("Hapus dari dashboard") }, onClick = { vm.deletePanel(panel.id); menu = false })
                             }
                         }
                     }
                     when (panel.componentType.uppercase()) {
                         "SWITCH", "RELAY" -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(componentIcon(panel.icon), null, tint = if (active) activeColor else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(30.dp))
-                            Spacer(Modifier.weight(1f)); Switch(checked = active, onCheckedChange = { vm.toggle(panel.componentId) })
+                            Text(if (value.isBlank()) "Menunggu status" else if (active) "Aktif" else "Nonaktif", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                            Spacer(Modifier.weight(1f))
+                            Switch(checked = active, onCheckedChange = { vm.toggle(panel.componentId) })
                         }
                         "BUTTON" -> Button(onClick = { vm.publishValue(panel.componentId, panel.payloadOn) }, modifier = Modifier.fillMaxWidth()) { Text("Kirim perintah") }
                         "SLIDER", "DIMMER" -> {
                             val current = numeric ?: panel.minValue
                             Text("${value.ifBlank { "—" }}${panel.unit}", style = MaterialTheme.typography.titleLarge, color = activeColor)
-                            var sliderValue by remember(panel.id, value) { mutableFloatStateOf(current.coerceIn(panel.minValue, panel.maxValue)) }
+                            var sliderValue by remember(panel.id, value) { mutableFloatStateOf(current.coerceIn(panel.minValue, panel.maxValue.coerceAtLeast(panel.minValue))) }
                             Slider(value = sliderValue, onValueChange = { sliderValue = it }, valueRange = panel.minValue..panel.maxValue.coerceAtLeast(panel.minValue + 0.01f), onValueChangeFinished = { vm.publishValue(panel.componentId, sliderValue.toInt().toString()) })
                         }
                         "GAUGE", "SENSOR" -> {
-                            Text("${value.ifBlank { "Menunggu data" }}${if (value.isBlank()) "" else panel.unit}", style = MaterialTheme.typography.headlineSmall, color = activeColor)
+                            Text("${value.ifBlank { "Menunggu data" }}${if (value.isBlank()) "" else panel.unit}", style = MaterialTheme.typography.headlineSmall, color = activeColor, maxLines = 2)
                             if (numeric != null && panel.maxValue > panel.minValue) LinearProgressIndicator(progress = { ((numeric-panel.minValue)/(panel.maxValue-panel.minValue)).coerceIn(0f,1f) }, modifier = Modifier.fillMaxWidth(), color = activeColor)
                         }
-                        "TEXT_DISPLAY", "TEXT" -> Text(value.ifBlank { "Menunggu data MQTT…" }, style = MaterialTheme.typography.bodyLarge, maxLines = 3)
-                        "TIMER" -> Column { Text(value.ifBlank { "Belum ada status timer" }, style = MaterialTheme.typography.titleMedium); OutlinedButton(onClick = { vm.publishValue(panel.componentId, panel.payloadOn) }) { Text("Mulai") } }
-                        "COLOR_PICKER", "RGB" -> Text(value.ifBlank { "Warna belum diterima" }, style = MaterialTheme.typography.titleMedium, color = activeColor)
+                        "TEXT_DISPLAY", "TEXT" -> Text(value.ifBlank { "Menunggu data MQTT…" }, style = MaterialTheme.typography.bodyLarge, maxLines = 4)
+                        "TIMER" -> Column { Text(value.ifBlank { "Belum ada status timer" }, style = MaterialTheme.typography.titleMedium); OutlinedButton(onClick = { vm.publishValue(panel.componentId, panel.payloadOn) }) { Text("Kirim aksi timer") } }
+                        "COLOR_PICKER", "RGB" -> Text(value.ifBlank { "Menunggu data warna" }, style = MaterialTheme.typography.titleMedium, color = activeColor)
                         "ROOM", "FLOOR", "GROUP" -> Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.MeetingRoom, null, tint = activeColor); Spacer(Modifier.width(8.dp)); Text(value.ifBlank { "Area / grup" }) }
                         else -> Text(value.ifBlank { "Menunggu data MQTT…" }, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    if (panel.showValue && panel.componentType !in listOf("SLIDER", "DIMMER", "GAUGE", "SENSOR", "TEXT_DISPLAY", "TEXT", "TIMER", "COLOR_PICKER", "RGB")) Text("Status: ${value.ifBlank { "—" }}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (panel.showValue && panel.componentType !in listOf("SLIDER", "DIMMER", "GAUGE", "SENSOR", "TEXT_DISPLAY", "TEXT", "TIMER", "COLOR_PICKER", "RGB")) {
+                        Text("Nilai: ${value.ifBlank { "—" }}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    }
                 }
             }
         }
@@ -255,49 +271,119 @@ private fun SettingsScreen(vm: AppViewModel) {
 private fun ComponentEditorDialog(accounts: List<AccountEntity>, topics: List<TopicGroupEntity>, existing: ComponentEntity?, onDismiss: () -> Unit, onSave: (ComponentEntity, Boolean, String) -> Unit) {
     var name by remember { mutableStateOf(existing?.name.orEmpty()) }
     var type by remember { mutableStateOf(existing?.type ?: "TEXT_DISPLAY") }
-    var pub by remember { mutableStateOf(existing?.publishTopic.orEmpty()) }; var sub by remember { mutableStateOf(existing?.subscribeTopic.orEmpty()) }
-    var onPayload by remember { mutableStateOf(existing?.payloadOn ?: "ON") }; var offPayload by remember { mutableStateOf(existing?.payloadOff ?: "OFF") }
-    var jsonPath by remember { mutableStateOf(existing?.jsonPath.orEmpty()) }; var valueOn by remember { mutableStateOf(existing?.valueOn ?: "1") }; var valueOff by remember { mutableStateOf(existing?.valueOff ?: "0") }
-    var icon by remember { mutableStateOf(existing?.icon ?: "widgets") }; var activeColor by remember { mutableStateOf(existing?.colorActive ?: "#00BCD4") }
-    var minValue by remember { mutableStateOf((existing?.minValue ?: 0f).toString()) }; var maxValue by remember { mutableStateOf((existing?.maxValue ?: 100f).toString()) }; var unit by remember { mutableStateOf(existing?.unit.orEmpty()) }
-    var qos by remember { mutableStateOf((existing?.qos ?: 0).toString()) }; var retained by remember { mutableStateOf(existing?.retained ?: false) }
-    var size by remember { mutableStateOf("1x1") }; var addToDashboard by remember { mutableStateOf(existing == null) }
+    var pub by remember { mutableStateOf(existing?.publishTopic.orEmpty()) }
+    var sub by remember { mutableStateOf(existing?.subscribeTopic.orEmpty()) }
+    var onPayload by remember { mutableStateOf(existing?.payloadOn ?: "") }
+    var offPayload by remember { mutableStateOf(existing?.payloadOff ?: "") }
+    var jsonPath by remember { mutableStateOf(existing?.jsonPath.orEmpty()) }
+    var valueOn by remember { mutableStateOf(existing?.valueOn ?: "1") }
+    var valueOff by remember { mutableStateOf(existing?.valueOff ?: "0") }
+    var icon by remember { mutableStateOf(existing?.icon ?: "widgets") }
+    var activeColor by remember { mutableStateOf(existing?.colorActive ?: "#00BCD4") }
+    var minValue by remember { mutableStateOf((existing?.minValue ?: 0f).toString()) }
+    var maxValue by remember { mutableStateOf((existing?.maxValue ?: 100f).toString()) }
+    var unit by remember { mutableStateOf(existing?.unit.orEmpty()) }
+    var qos by remember { mutableStateOf((existing?.qos ?: 0).toString()) }
+    var retained by remember { mutableStateOf(existing?.retained ?: false) }
+    var size by remember { mutableStateOf("1x1") }
+    var addToDashboard by remember { mutableStateOf(existing == null) }
     var topicId by remember { mutableStateOf(existing?.topicGroupId ?: topics.firstOrNull()?.id.orEmpty()) }
+    var topicMenu by remember { mutableStateOf(false) }
+    var typeMenu by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
     val colorOptions = listOf("#00BCD4", "#A3E635", "#E879F9", "#FB923C", "#A78BFA")
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(if (existing == null) "Komponen baru" else "Edit komponen") }, text = {
-        Column(Modifier.heightIn(max = 590.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = runCatching { Color(android.graphics.Color.parseColor(activeColor)) }.getOrDefault(MaterialTheme.colorScheme.primary).copy(alpha = .14f))) { Column(Modifier.fillMaxWidth().padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) { Icon(when (type) { "SLIDER", "DIMMER" -> Icons.Default.Tune; "GAUGE", "SENSOR" -> Icons.Default.Speed; "TIMER" -> Icons.Default.Timer; "ROOM", "FLOOR", "GROUP" -> Icons.Default.MeetingRoom; "BUTTON" -> Icons.Default.TouchApp; else -> Icons.Default.Widgets }, null, Modifier.size(if (size == "2x2") 48.dp else 34.dp), tint = runCatching { Color(android.graphics.Color.parseColor(activeColor)) }.getOrDefault(MaterialTheme.colorScheme.primary)); Text(name.ifBlank { "Preview komponen" }, fontWeight = FontWeight.SemiBold); Text("LIVE PREVIEW · $size", style = MaterialTheme.typography.labelSmall) } }
-            OutlinedTextField(name, { name = it }, label = { Text("Nama komponen") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            Text("Topic Group", style = MaterialTheme.typography.labelMedium)
-            var topicMenu by remember { mutableStateOf(false) }
-            Box { OutlinedButton(onClick = { topicMenu = true }, modifier = Modifier.fillMaxWidth()) { Text(topics.firstOrNull { it.id == topicId }?.name ?: "Pilih topic group") }; DropdownMenu(topicMenu, { topicMenu = false }) { topics.forEach { t -> DropdownMenuItem(text = { Text(t.name) }, onClick = { topicId = t.id; topicMenu = false }) } } }
-            var typeMenu by remember { mutableStateOf(false) }
-            Box { OutlinedButton(onClick = { typeMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Tipe: $type"); Icon(Icons.Default.ArrowDropDown, null) }; DropdownMenu(typeMenu, { typeMenu = false }) { listOf("SWITCH", "RELAY", "BUTTON", "SLIDER", "DIMMER", "GAUGE", "SENSOR", "TEXT_DISPLAY", "COLOR_PICKER", "RGB", "TIMER", "ROOM", "FLOOR", "GROUP").forEach { t -> DropdownMenuItem(text = { Text(t) }, onClick = { type = t; typeMenu = false }) } } }
-            Text("Icon & warna aktif", style = MaterialTheme.typography.labelMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf("widgets", "power", "sensors", "thermostat", "light", "settings").forEach { key -> FilterChip(icon == key, { icon = key }, label = { Text(key) }) } }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { colorOptions.forEach { c -> FilterChip(activeColor == c, { activeColor = c }, label = { Text("●") }) } }
-            OutlinedTextField(pub, { pub = it }, label = { Text("Publish Topic") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(sub, { sub = it }, label = { Text("Subscribe Topic") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedButton(onClick = { val base = topics.firstOrNull { it.id == topicId }?.baseTopic.orEmpty().trim('/'); if (base.isNotBlank()) { pub = "$base/cmd"; sub = "$base/state" } }, modifier = Modifier.weight(1f)) { Text("Salin dari Base Topic") } }
-            if (type in listOf("SWITCH", "RELAY", "BUTTON", "COLOR_PICKER", "RGB", "TIMER")) {
-                OutlinedTextField(onPayload, { onPayload = it }, label = { Text("Payload ON / nilai publish") }, minLines = 2, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(offPayload, { offPayload = it }, label = { Text("Payload OFF") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+    val needsPublish = type in listOf("SWITCH", "RELAY", "BUTTON", "SLIDER", "DIMMER", "COLOR_PICKER", "RGB", "TIMER")
+    val needsSubscribe = type !in listOf("ROOM", "FLOOR", "GROUP")
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth().heightIn(max = 760.dp)) {
+            Column(Modifier.fillMaxWidth().padding(18.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(if (existing == null) "Buat komponen" else "Edit komponen", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text("Atur tampilan dan komunikasi MQTT secara manual", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Tutup") }
+                }
+                Spacer(Modifier.height(10.dp))
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = runCatching { Color(android.graphics.Color.parseColor(activeColor)) }.getOrDefault(MaterialTheme.colorScheme.primary).copy(alpha = .12f))) {
+                        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(when (type) { "SLIDER", "DIMMER" -> Icons.Default.Tune; "GAUGE", "SENSOR" -> Icons.Default.Speed; "TIMER" -> Icons.Default.Timer; "ROOM", "FLOOR", "GROUP" -> Icons.Default.MeetingRoom; "BUTTON" -> Icons.Default.TouchApp; else -> Icons.Default.Widgets }, null, Modifier.size(34.dp), tint = runCatching { Color(android.graphics.Color.parseColor(activeColor)) }.getOrDefault(MaterialTheme.colorScheme.primary))
+                            Spacer(Modifier.width(12.dp))
+                            Column { Text(name.ifBlank { "Preview komponen" }, fontWeight = FontWeight.SemiBold); Text("${type.replace('_',' ')} · $size", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        }
+                    }
+                    Text("IDENTITAS", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    OutlinedTextField(name, { name = it; error = "" }, label = { Text("Nama komponen") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Box {
+                        OutlinedButton(onClick = { topicMenu = true }, modifier = Modifier.fillMaxWidth()) { Text(topics.firstOrNull { it.id == topicId }?.name ?: "Pilih Topic Group", modifier = Modifier.weight(1f)); Icon(Icons.Default.ArrowDropDown, null) }
+                        DropdownMenu(topicMenu, { topicMenu = false }) { topics.forEach { t -> DropdownMenuItem(text = { Text(t.name) }, onClick = { topicId = t.id; topicMenu = false }) } }
+                    }
+                    Box {
+                        OutlinedButton(onClick = { typeMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Jenis: ${type.replace('_',' ')}", modifier = Modifier.weight(1f)); Icon(Icons.Default.ArrowDropDown, null) }
+                        DropdownMenu(typeMenu, { typeMenu = false }) { listOf("SWITCH", "RELAY", "BUTTON", "SLIDER", "DIMMER", "GAUGE", "SENSOR", "TEXT_DISPLAY", "COLOR_PICKER", "RGB", "TIMER", "ROOM", "FLOOR", "GROUP").forEach { t -> DropdownMenuItem(text = { Text(t.replace('_',' ')) }, onClick = { type = t; typeMenu = false }) } }
+                    }
+                    Text("TAMPILAN", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Text("Ikon", style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) { listOf("widgets", "power", "sensors", "thermostat", "light", "settings", "timer", "devices").forEach { key -> FilterChip(icon == key, { icon = key }, label = { Text(key) }) } }
+                    Text("Warna aktif", style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) { colorOptions.forEach { c -> FilterChip(activeColor == c, { activeColor = c }, label = { Text("●") }) } }
+                    Text("KOMUNIKASI MQTT", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    OutlinedTextField(pub, { pub = it.trim(); error = "" }, label = { Text("Publish Topic (opsional untuk sensor)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(sub, { sub = it.trim(); error = "" }, label = { Text("Subscribe Topic (opsional untuk tombol) ") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    if (needsPublish) {
+                        Text("Payload dikirim persis seperti teks di bawah. Sesuaikan dengan format command firmware.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        OutlinedTextField(onPayload, { onPayload = it }, label = { Text("Payload aksi / ON") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                        if (type in listOf("SWITCH", "RELAY", "TIMER")) OutlinedTextField(offPayload, { offPayload = it }, label = { Text("Payload OFF / aksi kedua") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                    }
+                    if (needsSubscribe) {
+                        OutlinedTextField(jsonPath, { jsonPath = it }, label = { Text("JSONPath nilai, contoh $.ch1") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(valueOn, { valueOn = it }, label = { Text("Nilai ON") }, modifier = Modifier.weight(1f))
+                            OutlinedTextField(valueOff, { valueOff = it }, label = { Text("Nilai OFF") }, modifier = Modifier.weight(1f))
+                        }
+                    }
+                    if (type in listOf("SLIDER", "DIMMER", "GAUGE", "SENSOR")) {
+                        Text("Rentang tampilan", style = MaterialTheme.typography.labelMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(minValue, { minValue = it }, label = { Text("Min") }, modifier = Modifier.weight(1f))
+                            OutlinedTextField(maxValue, { maxValue = it }, label = { Text("Maks") }, modifier = Modifier.weight(1f))
+                            OutlinedTextField(unit, { unit = it }, label = { Text("Unit") }, modifier = Modifier.weight(1f))
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(qos, { qos = it.filter(Char::isDigit).take(1) }, label = { Text("QoS 0–2") }, modifier = Modifier.weight(1f))
+                        Spacer(Modifier.width(10.dp))
+                        Text("Retained")
+                        Switch(retained, { retained = it })
+                    }
+                    Text("LAYOUT DASHBOARD", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf("1x1", "2x1", "1x2", "2x2").forEach { sz -> FilterChip(size == sz, { size = sz }, label = { Text(sz) }) } }
+                    Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(addToDashboard, { addToDashboard = it }); Text("Tampilkan di dashboard") }
+                    if (topics.isEmpty()) Text("Buat Topic Group terlebih dahulu.", color = MaterialTheme.colorScheme.error)
+                    if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("Batal") }
+                    Button(onClick = {
+                        when {
+                            name.isBlank() -> error = "Nama komponen wajib diisi."
+                            topicId.isBlank() -> error = "Pilih Topic Group terlebih dahulu."
+                            needsPublish && pub.isBlank() -> error = "Publish Topic wajib diisi untuk jenis komponen ini."
+                            needsSubscribe && sub.isBlank() -> error = "Subscribe Topic wajib diisi untuk jenis komponen ini."
+                            minValue.toFloatOrNull() == null || maxValue.toFloatOrNull() == null -> error = "Nilai minimum dan maksimum harus berupa angka."
+                            (minValue.toFloatOrNull() ?: 0f) >= (maxValue.toFloatOrNull() ?: 100f) -> error = "Nilai maksimum harus lebih besar dari minimum."
+                            else -> {
+                                val id = existing?.id ?: UUID.randomUUID().toString()
+                                onSave(ComponentEntity(id, topicId, name.trim(), type, pub.trim(), sub.trim(), onPayload, offPayload, if (onPayload.trim().startsWith("{") || offPayload.trim().startsWith("{")) "JSON" else "RAW_TEXT", jsonPath.trim(), valueOn, valueOff, minValue.toFloatOrNull() ?: 0f, maxValue.toFloatOrNull() ?: 100f, unit, qos.toIntOrNull()?.coerceIn(0, 2) ?: 0, retained, icon, activeColor), addToDashboard, size)
+                            }
+                        }
+                    }, modifier = Modifier.weight(1f)) { Text("Simpan komponen") }
+                }
             }
-            OutlinedTextField(jsonPath, { jsonPath = it }, label = { Text("JSONPath, contoh $.data.value") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedTextField(valueOn, { valueOn = it }, label = { Text("Value ON") }, modifier = Modifier.weight(1f)); OutlinedTextField(valueOff, { valueOff = it }, label = { Text("Value OFF") }, modifier = Modifier.weight(1f)) }
-            if (type in listOf("SLIDER", "DIMMER", "GAUGE", "SENSOR")) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedTextField(minValue, { minValue = it }, label = { Text("Min") }, modifier = Modifier.weight(1f)); OutlinedTextField(maxValue, { maxValue = it }, label = { Text("Max") }, modifier = Modifier.weight(1f)); OutlinedTextField(unit, { unit = it }, label = { Text("Unit") }, modifier = Modifier.weight(1f)) }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedTextField(qos, { qos = it.filter(Char::isDigit).take(1) }, label = { Text("QoS 0-2") }, modifier = Modifier.weight(1f)); Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) { Text("Retained"); Switch(retained, { retained = it }) } }
-            Text("Ukuran Tile")
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { listOf("1x1", "2x1", "1x2", "2x2").forEach { sz -> FilterChip(size == sz, { size = sz }, label = { Text(sz) }) } }
-            Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(addToDashboard, { addToDashboard = it }); Text("Tampilkan di Dashboard") }
-            if (topics.isEmpty()) Text("Buat Topic Group terlebih dahulu.", color = MaterialTheme.colorScheme.error)
         }
-    }, confirmButton = { TextButton(onClick = {
-        val id = existing?.id ?: UUID.randomUUID().toString()
-        if (name.isNotBlank() && topicId.isNotBlank() && (pub.isNotBlank() || sub.isNotBlank() || type in listOf("ROOM", "FLOOR", "GROUP"))) {
-            onSave(ComponentEntity(id, topicId, name, type, pub.trim(), sub.trim(), onPayload, offPayload, if (onPayload.trim().startsWith("{") || offPayload.trim().startsWith("{")) "JSON" else "RAW_TEXT", jsonPath, valueOn, valueOff, minValue.toFloatOrNull() ?: 0f, maxValue.toFloatOrNull() ?: 100f, unit, qos.toIntOrNull()?.coerceIn(0, 2) ?: 0, retained, icon, activeColor), addToDashboard, size)
-        }
-    }) { Text("Simpan") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } })
+    }
 }
+

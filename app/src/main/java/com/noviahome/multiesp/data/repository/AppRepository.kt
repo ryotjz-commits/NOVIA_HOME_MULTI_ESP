@@ -58,7 +58,7 @@ class AppRepository(private val dao: AppDao, val mqtt: MqttManager) {
                     else node.asJsonObject.get(token) ?: return ""
             }
             if (node.isJsonNull) "" else if (node.isJsonPrimitive) node.asString else node.toString()
-        }.getOrDefault(payload.trim()) // Payload invalid tidak boleh membuat aplikasi crash.
+        }.getOrDefault("") // Invalid JSON/path must not masquerade as a valid device state.
     }
 
     // Tidak membuat akun/perangkat contoh otomatis. Dashboard dimulai kosong dan
@@ -66,6 +66,7 @@ class AppRepository(private val dao: AppDao, val mqtt: MqttManager) {
     suspend fun seedIfEmpty() = Unit
 
     suspend fun saveAccount(item: AccountEntity) = dao.saveAccount(item)
+    suspend fun resetStaleConnectionStatuses() = dao.resetConnectionStatuses()
     suspend fun component(id: String) = dao.component(id)
     suspend fun accountIdForComponent(id: String): String? = dao.componentsForAllAccounts().firstOrNull { it.id == id }?.let { dao.accountIdForTopic(it.topicGroupId) }
     suspend fun saveComponent(item: ComponentEntity) = dao.saveComponent(item)
@@ -110,7 +111,20 @@ class AppRepository(private val dao: AppDao, val mqtt: MqttManager) {
 
     suspend fun addPanel(componentId: String, size: String = "1x1") {
         val current = dao.panelForComponent(componentId)
-        if (current == null) dao.savePanel(PanelEntity(UUID.randomUUID().toString(), componentId, size = size, sortOrder = System.currentTimeMillis().toInt()))
-        else dao.updatePanelLayout(current.id, current.sortOrder, size)
+        if (current == null) {
+            val nextOrder = (dao.allPanels().maxOfOrNull { it.sortOrder } ?: -1) + 1
+            dao.savePanel(PanelEntity(UUID.randomUUID().toString(), componentId, size = size, sortOrder = nextOrder))
+        } else dao.updatePanelLayout(current.id, current.sortOrder, size)
+    }
+
+    suspend fun movePanel(panelId: String, delta: Int) {
+        if (delta == 0) return
+        val ordered = dao.allPanels().sortedBy { it.sortOrder }.toMutableList()
+        val from = ordered.indexOfFirst { it.id == panelId }
+        val to = (from + delta.coerceIn(-1, 1)).coerceIn(0, ordered.lastIndex)
+        if (from < 0 || from == to) return
+        val moving = ordered.removeAt(from)
+        ordered.add(to, moving)
+        ordered.forEachIndexed { index, panel -> dao.updatePanelLayout(panel.id, index, panel.size) }
     }
 }

@@ -17,7 +17,7 @@ class AppViewModel(private val repo: AppRepository) : ViewModel() {
     val values = repo.values
     val darkMode = MutableStateFlow(false)
     val accent = MutableStateFlow("Cyan")
-    init { viewModelScope.launch { repo.seedIfEmpty() } }
+    init { viewModelScope.launch { repo.resetStaleConnectionStatuses(); repo.seedIfEmpty() } }
     fun saveAccount(name: String, host: String, port: Int, username: String, password: String, useWebSocket: Boolean = false, useSSL: Boolean = true) = viewModelScope.launch {
         val item = AccountEntity(UUID.randomUUID().toString(), name, host, port, username, password, "n2-${UUID.randomUUID()}", useSSL = useSSL, useWebSocket = useWebSocket)
         repo.mqtt.let { /* koneksi dikelola setelah akun tersimpan */ }
@@ -37,7 +37,11 @@ class AppViewModel(private val repo: AppRepository) : ViewModel() {
     fun addPanel(componentId: String) = viewModelScope.launch { repo.addPanel(componentId) }
     fun loadComponent(id: String, onLoaded: (ComponentEntity?) -> Unit) = viewModelScope.launch { onLoaded(repo.component(id)) }
     fun deletePanel(panelId: String) = viewModelScope.launch { repo.deletePanel(panelId) }
-    fun deleteComponent(component: ComponentEntity) = viewModelScope.launch { repo.deleteComponent(component) }
+    fun deleteComponent(component: ComponentEntity) = viewModelScope.launch {
+        val oldAccountId = repo.accountIdForComponent(component.id)
+        repo.deleteComponent(component)
+        oldAccountId?.let { repo.mqtt.refreshSubscriptions(it) }
+    }
     fun saveTopic(topic: TopicGroupEntity) = viewModelScope.launch { repo.saveTopic(topic) }
     fun deleteTopic(topic: TopicGroupEntity) = viewModelScope.launch { repo.deleteTopic(topic) }
     fun publishValue(componentId: String, payload: String) = viewModelScope.launch {
@@ -49,10 +53,12 @@ class AppViewModel(private val repo: AppRepository) : ViewModel() {
     fun exportJson(onReady: (String) -> Unit) = viewModelScope.launch { runCatching { repo.exportJson() }.onSuccess(onReady) }
     fun importJson(json: String, onResult: (Result<Unit>) -> Unit) = viewModelScope.launch { onResult(runCatching { repo.importJson(json) }) }
     fun resizePanel(panel: PanelWithComponent, size: String) = viewModelScope.launch { repo.updatePanel(panel.id, panel.sortOrder, size) }
-    fun movePanel(panel: PanelWithComponent, delta: Int) = viewModelScope.launch { repo.updatePanel(panel.id, (panel.sortOrder + delta).coerceAtLeast(0), panel.size) }
+    fun movePanel(panel: PanelWithComponent, delta: Int) = viewModelScope.launch { repo.movePanel(panel.id, delta) }
     fun saveComponent(component: ComponentEntity, addToDashboard: Boolean, tileSize: String = "1x1") = viewModelScope.launch {
+        val previousAccountId = repo.accountIdForComponent(component.id)
         repo.saveComponent(component)
         if (addToDashboard) repo.addPanel(component.id, tileSize)
+        previousAccountId?.let { repo.mqtt.refreshSubscriptions(it) }
         repo.accountIdForComponent(component.id)?.let { repo.mqtt.refreshSubscriptions(it) }
     }
     companion object {
