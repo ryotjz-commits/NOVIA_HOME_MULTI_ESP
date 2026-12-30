@@ -37,21 +37,24 @@ class MainActivity : ComponentActivity() {
         val initialDark = themePrefs.getBoolean("dark", false)
         val initialAccent = themePrefs.getString("accent", "Cyan") ?: "Cyan"
         val initialTextScale = themePrefs.getFloat("text_scale", 1f).coerceIn(0.85f, 1.30f)
+        val initialCardTextScale = themePrefs.getFloat("card_text_scale", 1f).coerceIn(0.80f, 1.30f)
         setContent {
-            val vm: AppViewModel = viewModel(factory = AppViewModel.factory(repository, applicationContext, initialTheme, initialDark, initialAccent, initialTextScale))
+            val vm: AppViewModel = viewModel(factory = AppViewModel.factory(repository, applicationContext, initialTheme, initialDark, initialAccent, initialTextScale, initialCardTextScale))
             val darkMode = vm.darkMode.collectAsState().value
             val themeMode = vm.themeMode.collectAsState().value
             val accent = vm.accent.collectAsState().value
             val textScale = vm.textScale.collectAsState().value
+            val cardTextScale = vm.cardTextScale.collectAsState().value
             val systemDark = isSystemInDarkTheme()
             val isDark = when (themeMode) { "Light" -> false; "Dark" -> true; else -> systemDark }
 
-            LaunchedEffect(themeMode, darkMode, accent, textScale) {
+            LaunchedEffect(themeMode, darkMode, accent, textScale, cardTextScale) {
                 themePrefs.edit()
                     .putString("mode", themeMode)
                     .putBoolean("dark", darkMode)
                     .putString("accent", accent)
                     .putFloat("text_scale", textScale)
+                    .putFloat("card_text_scale", cardTextScale)
                     .apply()
             }
 

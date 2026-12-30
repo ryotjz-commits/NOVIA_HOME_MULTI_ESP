@@ -35,6 +35,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
@@ -268,6 +269,8 @@ private fun LazyVerticalGridCompat(panels: List<PanelWithComponent>, values: Map
                 label = "tileActiveColor"
             )
             val numeric = value.toFloatOrNull()
+            val cardTextScale = vm.cardTextScale.collectAsState().value
+            val parentDensity = LocalDensity.current
             val tileHeight = when (panel.size) { "1x2", "2x2" -> 168.dp; else -> 134.dp }
 
             Card(
@@ -280,6 +283,7 @@ private fun LazyVerticalGridCompat(panels: List<PanelWithComponent>, values: Map
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 modifier = Modifier.fillMaxWidth()
             ) {
+                CompositionLocalProvider(LocalDensity provides parentDensity.copy(fontScale = parentDensity.fontScale * cardTextScale)) {
                 Column(
                     Modifier
                         .fillMaxWidth()
@@ -313,24 +317,30 @@ private fun LazyVerticalGridCompat(panels: List<PanelWithComponent>, values: Map
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(
                                     panel.componentType.replace('_', ' '),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                                componentChannel(panel.payloadOn)?.let {
+                                componentChannel(panel.payloadOn)?.let { channel ->
                                     Surface(
                                         shape = RoundedCornerShape(6.dp),
-                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                                        modifier = Modifier.widthIn(min = 34.dp)
                                     ) {
                                         Text(
-                                            "CH$it",
+                                            "CH$channel",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.primary,
                                             fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                         )
                                     }
                                 }
@@ -470,6 +480,7 @@ private fun LazyVerticalGridCompat(panels: List<PanelWithComponent>, values: Map
                     if (panel.showValue && panel.componentType !in listOf("SLIDER", "DIMMER", "GAUGE", "SENSOR", "TEXT_DISPLAY", "TEXT", "TIMER", "COLOR_PICKER", "RGB")) {
                         Text("Nilai: ${value.ifBlank { "—" }}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                     }
+                }
                 }
             }
         }
@@ -824,6 +835,21 @@ private fun SettingsScreen(vm: AppViewModel) {
             OutlinedButton(onClick = { vm.textScale.value = 0.9f }) { Text("Kecil") }
             OutlinedButton(onClick = { vm.textScale.value = 1f }) { Text("Normal") }
             OutlinedButton(onClick = { vm.textScale.value = 1.15f }) { Text("Besar") }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Text("Ukuran teks kartu", style = MaterialTheme.typography.titleMedium)
+        Text("Mengatur nama perangkat, status, channel, jadwal, dan nilai pada kartu Dashboard.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val cardTextScale = vm.cardTextScale.collectAsState().value
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Kecil", style = MaterialTheme.typography.labelSmall)
+            Slider(value = cardTextScale, onValueChange = { vm.cardTextScale.value = it }, valueRange = 0.80f..1.30f, steps = 9, modifier = Modifier.weight(1f))
+            Text("Besar", style = MaterialTheme.typography.labelSmall)
+        }
+        Text("${(cardTextScale * 100).toInt()}% · Pratinjau teks kartu", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { vm.cardTextScale.value = 0.9f }) { Text("Kecil") }
+            OutlinedButton(onClick = { vm.cardTextScale.value = 1f }) { Text("Normal") }
+            OutlinedButton(onClick = { vm.cardTextScale.value = 1.15f }) { Text("Besar") }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Text("Manajemen Topic Group", style = MaterialTheme.typography.titleMedium)

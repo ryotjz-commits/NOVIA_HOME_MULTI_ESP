@@ -32,7 +32,8 @@ class AppViewModel(
     initialThemeMode: String = "System",
     initialDarkMode: Boolean = false,
     initialAccent: String = "Cyan",
-    initialTextScale: Float = 1f
+    initialTextScale: Float = 1f,
+    initialCardTextScale: Float = 1f
 ) : ViewModel() {
     val topics = repo.topics.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val accounts = repo.accounts.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -44,6 +45,8 @@ class AppViewModel(
     val themeMode = MutableStateFlow(initialThemeMode)
     val accent = MutableStateFlow(initialAccent)
     val textScale = MutableStateFlow(initialTextScale.coerceIn(0.85f, 1.30f))
+    // Skala tipografi khusus isi kartu dashboard, terpisah dari teks seluruh aplikasi.
+    val cardTextScale = MutableStateFlow(initialCardTextScale.coerceIn(0.80f, 1.30f))
     init {
         viewModelScope.launch {
             repo.resetStaleConnectionStatuses()
@@ -202,10 +205,11 @@ class AppViewModel(
             themeMode: String = "System",
             darkMode: Boolean = false,
             accent: String = "Cyan",
-            textScale: Float = 1f
+            textScale: Float = 1f,
+            cardTextScale: Float = 1f
         ) = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST") override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                AppViewModel(repo, context.applicationContext, themeMode, darkMode, accent, textScale) as T
+                AppViewModel(repo, context.applicationContext, themeMode, darkMode, accent, textScale, cardTextScale) as T
         }
     }
 }
