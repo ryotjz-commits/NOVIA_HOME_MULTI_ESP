@@ -32,7 +32,7 @@ class MqttManager(private val dao: AppDao) {
         disconnect(account.id)
         require(account.host.isNotBlank()) { "Host broker belum diisi" }
         require(account.port in 1..65535) { "Port broker tidak valid" }
-        dao.saveAccount(account.copy(status = "CONNECTING"))
+        dao.updateAccountStatus(account.id, "CONNECTING")
         val client = MqttClient.builder().useMqttVersion3().identifier(account.clientId.ifBlank { "n2-${account.id}" })
             .serverHost(account.host.trim()).serverPort(account.port)
             .apply {
@@ -47,11 +47,11 @@ class MqttManager(private val dao: AppDao) {
             val future = if (account.username.isNotBlank()) builder.simpleAuth().username(account.username)
                 .password(account.password.toByteArray()).applySimpleAuth().send() else builder.send()
             future.get()
-            dao.saveAccount(account.copy(status = "CONNECTED"))
+            dao.updateAccountStatus(account.id, "CONNECTED")
             subscribeAll(account.id, session)
             scheduleReconnect(account.id)
         } catch (e: Exception) {
-            dao.saveAccount(account.copy(status = "ERROR"))
+            dao.updateAccountStatus(account.id, "ERROR")
             scheduleReconnect(account.id)
             throw e
         }
@@ -97,7 +97,7 @@ class MqttManager(private val dao: AppDao) {
                 val account = dao.account(accountId) ?: break
                 try {
                     if (!session.client.state.isConnected) {
-                        dao.saveAccount(account.copy(status = "CONNECTING"))
+                        dao.updateAccountStatus(account.id, "CONNECTING")
                         val b = session.client.connectWith().cleanSession(account.cleanSession).keepAlive(account.keepAlive.coerceIn(10, 65535))
                         if (account.username.isNotBlank()) b.simpleAuth().username(account.username).password(account.password.toByteArray()).applySimpleAuth().send().get()
                         else b.send().get()
@@ -109,10 +109,10 @@ class MqttManager(private val dao: AppDao) {
                     // Retry only after a failed subscription or a new connection; avoid
                     // querying/re-subscribing every two seconds while healthy.
                     if (!session.subscriptionsReady) subscribeAll(accountId, session)
-                    dao.saveAccount(account.copy(status = "CONNECTED"))
+                    dao.updateAccountStatus(account.id, "CONNECTED")
                     delayMs = 2_000L
                 } catch (_: Exception) {
-                    dao.saveAccount(account.copy(status = if (session.client.state.isConnected) "SUBSCRIBE_ERROR" else "ERROR"))
+                    dao.updateAccountStatus(account.id, if (session.client.state.isConnected) "SUBSCRIBE_ERROR" else "ERROR")
                     delayMs = min(delayMs * 2, 60_000L)
                 }
             }
@@ -131,7 +131,7 @@ class MqttManager(private val dao: AppDao) {
         val session = sessions.remove(accountId) ?: return@withContext
         session.reconnectJob?.cancel()
         runCatching { session.client.disconnect().get() }
-        dao.account(accountId)?.let { dao.saveAccount(it.copy(status = "DISCONNECTED")) }
+        dao.updateAccountStatus(accountId, "DISCONNECTED")
     }
 
     suspend fun refreshSubscriptions(accountId: String) {

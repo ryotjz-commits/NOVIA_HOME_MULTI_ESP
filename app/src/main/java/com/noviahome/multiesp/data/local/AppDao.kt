@@ -11,6 +11,9 @@ interface AppDao {
     @Query("SELECT COUNT(*) FROM topic_groups WHERE accountId=:accountId AND LOWER(name)=LOWER(:name) AND id != :excludeId") suspend fun topicNameExists(accountId: String, name: String, excludeId: String): Int
     @Query("SELECT * FROM topic_groups WHERE id=:id LIMIT 1") suspend fun topicById(id: String): TopicGroupEntity?
     @Query("UPDATE accounts SET status = 'DISCONNECTED'") suspend fun resetConnectionStatuses()
+    // Update only the status column. Never REPLACE an account row during MQTT lifecycle changes:
+    // SQLite REPLACE performs DELETE+INSERT and ON DELETE CASCADE would erase topic groups/components/panels.
+    @Query("UPDATE accounts SET status = :status WHERE id = :accountId") suspend fun updateAccountStatus(accountId: String, status: String): Int
     @Query("DELETE FROM panels") suspend fun clearPanels()
     @Query("DELETE FROM components") suspend fun clearComponents()
     @Query("DELETE FROM topic_groups") suspend fun clearTopics()
@@ -22,7 +25,7 @@ interface AppDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun savePanels(items: List<PanelEntity>)
     @Query("SELECT * FROM topic_groups") suspend fun allTopicRows(): List<TopicGroupEntity>
     @Query("SELECT * FROM panels ORDER BY sortOrder ASC") suspend fun allPanels(): List<PanelEntity>
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveAccount(item: AccountEntity)
+    @Upsert suspend fun saveAccount(item: AccountEntity)
     @Delete suspend fun deleteAccount(item: AccountEntity)
     @Query("SELECT * FROM topic_groups WHERE accountId=:accountId ORDER BY name") fun topics(accountId: String): Flow<List<TopicGroupEntity>>
     @Query("SELECT * FROM topic_groups ORDER BY name") fun allTopics(): Flow<List<TopicGroupEntity>>
