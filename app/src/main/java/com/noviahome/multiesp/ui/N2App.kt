@@ -255,8 +255,11 @@ private fun LazyVerticalGridCompat(panels: List<PanelWithComponent>, values: Map
             val active = value.isNotBlank() && (value.equals(panel.valueOn, true) || value.equals("true", true) || value.equals("ON", true))
             var menu by remember(panel.id) { mutableStateOf(false) }
             val themePrimary = MaterialTheme.colorScheme.primary
+            val configuredActiveColor = runCatching {
+                Color(android.graphics.Color.parseColor(panel.activeColor))
+            }.getOrDefault(themePrimary)
             val activeColor by animateColorAsState(
-                targetValue = if (active) themePrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                targetValue = if (active) configuredActiveColor else MaterialTheme.colorScheme.onSurfaceVariant,
                 animationSpec = tween(260),
                 label = "tileActiveColor"
             )
@@ -288,7 +291,7 @@ private fun LazyVerticalGridCompat(panels: List<PanelWithComponent>, values: Map
                             Icon(
                                 componentIcon(panel.icon),
                                 null,
-                                tint = if (active) themePrimary else themePrimary.copy(alpha = 0.72f),
+                                tint = if (active) configuredActiveColor else configuredActiveColor.copy(alpha = 0.72f),
                                 modifier = Modifier
                                     .padding(6.dp)
                                     .size(20.dp)
@@ -373,7 +376,7 @@ private fun LazyVerticalGridCompat(panels: List<PanelWithComponent>, values: Map
                                 checked = active,
                                 onCheckedChange = { vm.toggle(panel.componentId) },
                                 colors = SwitchDefaults.colors(
-                                    checkedTrackColor = themePrimary,
+                                    checkedTrackColor = configuredActiveColor,
                                     checkedThumbColor = MaterialTheme.colorScheme.onPrimary
                                 )
                             )
@@ -869,7 +872,12 @@ private fun ComponentEditorDialog(accounts: List<AccountEntity>, topics: List<To
     var scheduleOn by remember { mutableStateOf(runCatching { val n = JSONObject(existing?.payloadOn.orEmpty()).optInt("onMinute", 480); "%02d:%02d".format(n / 60, n % 60) }.getOrDefault("08:00")) }
     var scheduleOff by remember { mutableStateOf(runCatching { val n = JSONObject(existing?.payloadOn.orEmpty()).optInt("offMinute", 1320); "%02d:%02d".format(n / 60, n % 60) }.getOrDefault("22:00")) }
     var scheduleEnabled by remember { mutableStateOf(runCatching { JSONObject(existing?.payloadOn.orEmpty()).optBoolean("enabled", true) }.getOrDefault(true)) }
-    val colorOptions = listOf("#00BCD4", "#A3E635", "#E879F9", "#FB923C", "#A78BFA")
+    // Palet warna aktif: disimpan pada ComponentEntity.colorActive dan dipakai langsung oleh kartu dashboard.
+    val colorOptions = listOf(
+        "#2563EB", "#06B6D4", "#14B8A6", "#22C55E",
+        "#84CC16", "#EAB308", "#F97316", "#EF4444",
+        "#EC4899", "#A855F7", "#8B5CF6", "#64748B"
+    )
     val needsPublish = type in listOf("SWITCH", "RELAY", "BUTTON", "SLIDER", "DIMMER", "COLOR_PICKER", "RGB", "TIMER", "SCHEDULE")
     val needsSubscribe = type !in listOf("ROOM", "FLOOR", "GROUP")
 
@@ -906,7 +914,39 @@ private fun ComponentEditorDialog(accounts: List<AccountEntity>, topics: List<To
                     Text("Ikon", style = MaterialTheme.typography.labelMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) { listOf("widgets", "power", "sensors", "thermostat", "light", "settings", "timer", "devices").forEach { key -> FilterChip(icon == key, { icon = key }, label = { Text(key) }) } }
                     Text("Warna aktif", style = MaterialTheme.typography.labelMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { colorOptions.forEach { c -> FilterChip(activeColor == c, { activeColor = c }, label = { Text("●") }) } }
+                    Text("Pilih warna indikator saat komponen aktif", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp)
+                    ) {
+                        colorOptions.forEach { c ->
+                            val swatch = Color(android.graphics.Color.parseColor(c))
+                            val selected = activeColor.equals(c, ignoreCase = true)
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(swatch)
+                                    .border(
+                                        width = if (selected) 3.dp else 1.dp,
+                                        color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant,
+                                        shape = CircleShape
+                                    )
+                                    .clickable { activeColor = c },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (selected) Icon(Icons.Default.Check, contentDescription = "Warna dipilih", tint = Color.White, modifier = Modifier.size(19.dp))
+                            }
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Terpilih", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(8.dp))
+                        Box(Modifier.size(13.dp).clip(CircleShape).background(runCatching { Color(android.graphics.Color.parseColor(activeColor)) }.getOrDefault(MaterialTheme.colorScheme.primary)))
+                        Spacer(Modifier.width(6.dp))
+                        Text(activeColor.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    }
                     Text("KOMUNIKASI MQTT", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                     OutlinedTextField(pub, { pub = it.trim(); error = "" }, label = { Text("Publish Topic (opsional untuk sensor)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(sub, { sub = it.trim(); error = "" }, label = { Text("Subscribe Topic (opsional untuk tombol) ") }, singleLine = true, modifier = Modifier.fillMaxWidth())
