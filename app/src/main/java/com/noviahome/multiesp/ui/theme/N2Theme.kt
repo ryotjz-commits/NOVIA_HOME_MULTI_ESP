@@ -32,14 +32,14 @@ fun N2Theme(dark: Boolean, accent: String = "Cyan", content: @Composable () -> U
             onPrimaryContainer = primary,
             secondary = secondary,
             onSecondary = Color(0xFF0B1F0D),
-            background = Color(0xFF0E141B),
+            background = Color(0xFF0B1016),
             onBackground = Color(0xFFE8EEF5),
-            surface = Color(0xFF161F29),
+            surface = Color(0xFF131B24),
             onSurface = Color(0xFFE8EEF5),
-            surfaceVariant = Color(0xFF1E2936),
+            surfaceVariant = Color(0xFF1A2531),
             onSurfaceVariant = Color(0xFF94A3B8),
             outline = Color(0xFF334155),
-            outlineVariant = Color(0xFF243040),
+            outlineVariant = Color(0xFF1F2B38),
             error = Color(0xFFF87171),
             onError = Color(0xFF2C0B0E)
         )
@@ -51,14 +51,14 @@ fun N2Theme(dark: Boolean, accent: String = "Cyan", content: @Composable () -> U
             onPrimaryContainer = primary,
             secondary = secondary,
             onSecondary = Color.White,
-            background = Color(0xFFF4F7FA),
+            background = Color(0xFFF6F8FA),
             onBackground = Color(0xFF0F172A),
             surface = Color.White,
             onSurface = Color(0xFF0F172A),
-            surfaceVariant = Color(0xFFEBF0F5),
+            surfaceVariant = Color(0xFFEEF2F6),
             onSurfaceVariant = Color(0xFF64748B),
             outline = Color(0xFFCBD5E1),
-            outlineVariant = Color(0xFFE2E8F0),
+            outlineVariant = Color(0xFFE6ECF2),
             error = Color(0xFFDC2626),
             onError = Color.White
         )
@@ -66,56 +66,56 @@ fun N2Theme(dark: Boolean, accent: String = "Cyan", content: @Composable () -> U
 
     val typography = Typography(
         headlineSmall = TextStyle(
-            fontSize = 22.sp,
-            lineHeight = 28.sp,
+            fontSize = 20.sp,
+            lineHeight = 25.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = (-0.3).sp
         ),
         titleLarge = TextStyle(
-            fontSize = 19.sp,
-            lineHeight = 25.sp,
+            fontSize = 18.sp,
+            lineHeight = 22.sp,
             fontWeight = FontWeight.SemiBold,
             letterSpacing = (-0.2).sp
         ),
         titleMedium = TextStyle(
             fontSize = 16.sp,
-            lineHeight = 22.sp,
+            lineHeight = 19.sp,
             fontWeight = FontWeight.SemiBold
         ),
         titleSmall = TextStyle(
             fontSize = 14.sp,
-            lineHeight = 20.sp,
+            lineHeight = 17.sp,
             fontWeight = FontWeight.SemiBold
         ),
         bodyLarge = TextStyle(
             fontSize = 15.sp,
-            lineHeight = 22.sp,
+            lineHeight = 19.sp,
             fontWeight = FontWeight.Normal
         ),
         bodyMedium = TextStyle(
             fontSize = 14.sp,
-            lineHeight = 20.sp,
+            lineHeight = 17.sp,
             fontWeight = FontWeight.Medium
         ),
         bodySmall = TextStyle(
             fontSize = 12.sp,
-            lineHeight = 16.sp,
+            lineHeight = 13.sp,
             fontWeight = FontWeight.Normal
         ),
         labelLarge = TextStyle(
             fontSize = 12.sp,
-            lineHeight = 16.sp,
+            lineHeight = 13.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.6.sp
         ),
         labelMedium = TextStyle(
             fontSize = 12.sp,
-            lineHeight = 16.sp,
+            lineHeight = 13.sp,
             fontWeight = FontWeight.Medium
         ),
         labelSmall = TextStyle(
             fontSize = 11.sp,
-            lineHeight = 14.sp,
+            lineHeight = 11.sp,
             fontWeight = FontWeight.Medium,
             letterSpacing = 0.3.sp
         )
