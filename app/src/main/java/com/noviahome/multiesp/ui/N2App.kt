@@ -153,47 +153,58 @@ private fun Modifier.drawBehindBorderTop(color: Color) = this.drawBehind {
 @Composable
 private fun DashboardScreen(accounts: List<AccountEntity>, panels: List<PanelWithComponent>, values: Map<String, String>, vm: AppViewModel, onAdd: () -> Unit, onEdit: (String) -> Unit, onScrollActive: (Boolean) -> Unit) {
     var accountFilter by remember { mutableStateOf("Semua") }
+    var brokerMenuExpanded by remember { mutableStateOf(false) }
     val visiblePanels = if (accountFilter == "Semua") panels else panels.filter { it.accountName == accountFilter }
     Column(
         Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .padding(horizontal = 12.dp, vertical = 4.dp)
     ) {
-        Spacer(Modifier.height(10.dp))
-        Text("BROKER", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // Satu baris ringkas menggantikan label BROKER, chip filter, dan judul panel terpisah.
         Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier
-                .horizontalScroll(rememberScrollState())
-                .padding(top = 5.dp, bottom = 8.dp)
+                .fillMaxWidth()
+                .heightIn(min = 42.dp)
         ) {
-            (listOf("Semua") + accounts.map { it.name }).forEach { name ->
-                val isSelected = accountFilter == name
-                val chipPrimary = MaterialTheme.colorScheme.primary
-                FilterChip(
-                    selected = isSelected,
-                    onClick = { accountFilter = name },
-                    label = { Text(name, style = MaterialTheme.typography.labelMedium, fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium) },
-                    shape = RoundedCornerShape(12.dp),
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = chipPrimary.copy(alpha = 0.16f),
-                        selectedLabelColor = chipPrimary,
-                        selectedLeadingIconColor = chipPrimary
-                    ),
-                    border = FilterChipDefaults.filterChipBorder(
-                        enabled = true,
-                        selected = isSelected,
-                        borderColor = MaterialTheme.colorScheme.outlineVariant,
-                        selectedBorderColor = chipPrimary.copy(alpha = 0.55f)
-                    )
-                )
+            Text(
+                "Perangkat",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+                maxLines = 1
+            )
+            Box {
+                TextButton(
+                    onClick = { brokerMenuExpanded = true },
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                    modifier = Modifier.heightIn(min = 34.dp)
+                ) {
+                    Icon(Icons.Default.FilterList, contentDescription = "Filter broker", modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(3.dp))
+                    Text(accountFilter, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp))
+                }
+                DropdownMenu(
+                    expanded = brokerMenuExpanded,
+                    onDismissRequest = { brokerMenuExpanded = false }
+                ) {
+                    (listOf("Semua") + accounts.map { it.name }).distinct().forEach { name ->
+                        DropdownMenuItem(
+                            text = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            leadingIcon = if (accountFilter == name) ({ Icon(Icons.Default.Check, contentDescription = null) }) else null,
+                            onClick = {
+                                accountFilter = name
+                                brokerMenuExpanded = false
+                            }
+                        )
+                    }
+                }
             }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text("Panel perangkat", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             Surface(
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(9.dp),
                 color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
             ) {
                 Text(
@@ -201,11 +212,12 @@ private fun DashboardScreen(accounts: List<AccountEntity>, panels: List<PanelWit
                     color = MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    maxLines = 1
                 )
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(4.dp))
         if (visiblePanels.isEmpty()) {
             Surface(
                 shape = RoundedCornerShape(20.dp),
