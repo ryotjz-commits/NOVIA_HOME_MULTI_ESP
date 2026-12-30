@@ -283,7 +283,7 @@ private fun LazyVerticalGridCompat(panels: List<PanelWithComponent>, values: Map
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                CompositionLocalProvider(LocalDensity provides parentDensity.copy(fontScale = parentDensity.fontScale * cardTextScale)) {
+                CompositionLocalProvider(LocalDensity provides Density(density = parentDensity.density, fontScale = parentDensity.fontScale * cardTextScale)) {
                 Column(
                     Modifier
                         .fillMaxWidth()
