@@ -54,7 +54,7 @@ fun N2App(vm: AppViewModel) {
             composable("dashboard") {
                 DashboardScreen(accounts, panels, values, vm, onAdd = { showEditor = true }, onEdit = { id -> vm.loadComponent(id) { selectedComponent = it; if (it != null) showEditor = true } })
             }
-            composable("monitoring") { MonitoringScreen(vm.components.collectAsState().value, values) }
+            composable("monitoring") { MonitoringScreen(vm.components.collectAsState().value, accounts, values) }
             composable("accounts") { AccountsScreen(accounts, vm.topics.collectAsState().value, vm) }
             composable("logs") { LogsScreen(logs, vm) }
             composable("settings") { SettingsScreen(vm) }
@@ -131,6 +131,7 @@ private fun LazyVerticalGridCompat(panels: List<PanelWithComponent>, values: Map
                         Column(Modifier.weight(1f)) {
                             if (panel.showLabel) Text(panel.customLabel.ifBlank { panel.componentName }, fontWeight = FontWeight.SemiBold, maxLines = 1)
                             Text(panel.componentType.replace('_',' '), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                            componentChannel(panel.payloadOn)?.let { Text("CH$it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold) }
                         }
                         Box {
                             IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Opsi komponen") }
@@ -301,52 +302,76 @@ private fun AccountsScreen(accounts: List<AccountEntity>, topics: List<TopicGrou
 }
 
 @Composable
-private fun MonitoringScreen(components: List<ComponentEntity>, values: Map<String, String>) {
+private fun MonitoringScreen(components: List<ComponentEntity>, accounts: List<AccountEntity>, values: Map<String, String>) {
     Column(Modifier.fillMaxSize().padding(20.dp)) {
-        Text("Monitoring Komponen", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Text("Status realtime berdasarkan pesan MQTT yang diterima dari perangkat.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Monitoring N2 IOT", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text("Broker, perangkat, dan status seluruh komponen dinamis.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(12.dp))
+        accounts.forEach { account ->
+            Card(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Cloud, null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(8.dp)); Text(account.name, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        val connected = account.status.equals("CONNECTED", true)
+                        Text(if (connected) "TERHUBUNG" else account.status.uppercase(), color = if (connected) Color(0xFF16865B) else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                    }
+                    Text("Broker: ${account.host}:${account.port}", style = MaterialTheme.typography.bodySmall)
+                    Text("Username: ${account.username.ifBlank { "Tidak diatur" }}", style = MaterialTheme.typography.bodySmall)
+                    Text("Client ID: ${account.clientId}", style = MaterialTheme.typography.bodySmall)
+                    Text("TLS: ${if (account.useSSL) "Aktif" else "Nonaktif"} · WebSocket: ${if (account.useWebSocket) "Aktif" else "Nonaktif"}", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Monitoring komponen", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text("${components.size} komponen", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         if (components.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Belum ada komponen untuk dipantau.") }
-        } else LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            items(components) { component ->
+        } else LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
+            items(components, key = { it.id }) { component ->
                 val raw = values[component.id].orEmpty()
-                val schedule = component.type.equals("SCHEDULE", true)
+                val channel = componentChannel(component.payloadOn)
                 val detail = when {
                     raw.isBlank() -> "Menunggu data MQTT"
-                    schedule && raw.startsWith("{") -> runCatching {
+                    component.type.equals("SCHEDULE", true) && raw.startsWith("{") -> runCatching {
                         val obj = JSONObject(raw); val enabled = obj.optBoolean("scheduleEnabled", false)
                         val on = obj.optInt("scheduleOn", -1); val off = obj.optInt("scheduleOff", -1)
                         val window = obj.optBoolean("windowActive", false)
-                        "Jadwal ${if (enabled) "aktif" else "nonaktif"} · ON ${if (on >= 0) "%02d:%02d".format(on/60,on%60) else "—"} · OFF ${if (off >= 0) "%02d:%02d".format(off/60,off%60) else "—"} · ${if (window) "Dalam jendela ON" else "Di luar jendela ON"}"
+                        "Jadwal ${if (enabled) "aktif" else "nonaktif"} · ON ${if (on >= 0) "%02d:%02d".format(on/60,on%60) else "—"} · OFF ${if (off >= 0) "%02d:%02d".format(off/60,off%60) else "—"} · ${if (window) "Periode ON" else "Di luar periode ON"}"
                     }.getOrDefault(raw)
-                    component.type.equals("TIMER", true) -> {
-                        val remaining = raw.toLongOrNull()
-                        if (remaining != null) if (remaining > 0) "Timer aktif · sisa ${remaining / 1000}s" else "Timer tidak aktif" else raw
-                    }
-                    component.type.equals("RELAY", true) || component.type.equals("SWITCH", true) -> when (raw) {
-                        component.valueOn -> "Relay AKTIF"
-                        component.valueOff -> "Relay NONAKTIF"
-                        else -> "Status: $raw"
-                    }
+                    component.type.equals("TIMER", true) -> runCatching {
+                        val obj = JSONObject(raw); val remaining = obj.optLong("remainingMs", -1L)
+                        when { obj.optBoolean("timerPaused") -> "Timer dijeda · sisa ${remaining.coerceAtLeast(0)/1000}s"; obj.optBoolean("timerActive") -> "Timer aktif · sisa ${remaining.coerceAtLeast(0)/1000}s"; else -> "Timer tidak aktif" }
+                    }.getOrElse { raw.toLongOrNull()?.let { if (it > 0) "Timer aktif · sisa ${it/1000}s" else "Timer tidak aktif" } ?: raw }
+                    component.type.equals("RELAY", true) || component.type.equals("SWITCH", true) -> if (raw.equals(component.valueOn, true) || raw.equals("true", true) || raw.equals("ON", true)) "Relay AKTIF" else if (raw.equals(component.valueOff, true) || raw.equals("false", true) || raw.equals("OFF", true)) "Relay NONAKTIF" else "Status: $raw"
                     else -> raw
                 }
                 Card(shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                    Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(when (component.type.uppercase()) { "TIMER" -> Icons.Default.Timer; "SCHEDULE" -> Icons.Default.Schedule; "RELAY", "SWITCH" -> Icons.Default.Power; else -> Icons.Default.Sensors }, null, tint = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(component.name, fontWeight = FontWeight.SemiBold)
-                            Text(component.type.replace('_',' '), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(detail, style = MaterialTheme.typography.bodySmall)
+                    Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(when (component.type.uppercase()) { "TIMER" -> Icons.Default.Timer; "SCHEDULE" -> Icons.Default.Schedule; "RELAY", "SWITCH" -> Icons.Default.Power; else -> Icons.Default.Sensors }, null, tint = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.width(10.dp)); Column(Modifier.weight(1f)) {
+                                Text(component.name, fontWeight = FontWeight.SemiBold)
+                                Text(component.type.replace('_',' ') + (channel?.let { " · CH$it" } ?: ""), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text(if (raw.isBlank()) "MENUNGGU" else "DATA MASUK", style = MaterialTheme.typography.labelSmall, color = if (raw.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else Color(0xFF16865B))
                         }
-                        Text(if (raw.isBlank()) "MENUNGGU" else "DATA MASUK", style = MaterialTheme.typography.labelSmall, color = if (raw.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else Color(0xFF16865B))
+                        Text("Publish: ${component.publishTopic.ifBlank { "—" }}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Subscribe: ${component.subscribeTopic.ifBlank { "—" }}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(detail, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
         }
     }
 }
+
+private fun componentChannel(payload: String): Int? = runCatching {
+    JSONObject(payload).optInt("channel", 0).takeIf { it in 1..4 }
+}.getOrNull()
 
 @Composable
 private fun LogsScreen(logs: List<MqttLogEntity>, vm: AppViewModel) {
