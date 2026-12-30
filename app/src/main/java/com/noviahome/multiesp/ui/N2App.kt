@@ -260,8 +260,8 @@ private fun LazyVerticalGridCompat(panels: List<PanelWithComponent>, values: Map
             val active = mqttUiValueMatches(value, panel.valueOn)
             var menu by remember(panel.id) { mutableStateOf(false) }
             val themePrimary = MaterialTheme.colorScheme.primary
-            val configuredActiveColor = parseUiColor(panel.activeColor, themePrimary)
-            val configuredInactiveColor = parseUiColor(panel.colorInactive, MaterialTheme.colorScheme.onSurfaceVariant)
+            val configuredActiveColor = if (panel.activeColor == "@THEME_ACTIVE") themePrimary else parseUiColor(panel.activeColor, themePrimary)
+            val configuredInactiveColor = if (panel.colorInactive == "@THEME_INACTIVE") MaterialTheme.colorScheme.onSurfaceVariant else parseUiColor(panel.colorInactive, MaterialTheme.colorScheme.onSurfaceVariant)
             val activeColor by animateColorAsState(
                 targetValue = if (active) configuredActiveColor else configuredInactiveColor,
                 animationSpec = tween(260),
@@ -812,6 +812,19 @@ private fun SettingsScreen(vm: AppViewModel) {
                 FilterChip(vm.accent.value == it, { vm.accent.value = it }, label = { Text(it) }, shape = RoundedCornerShape(12.dp))
             }
         }
+        Text("Ukuran teks", style = MaterialTheme.typography.titleMedium)
+        val textScale = vm.textScale.collectAsState().value
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Kecil", style = MaterialTheme.typography.labelSmall)
+            Slider(value = textScale, onValueChange = { vm.textScale.value = it }, valueRange = 0.85f..1.30f, steps = 8, modifier = Modifier.weight(1f))
+            Text("Besar", style = MaterialTheme.typography.labelSmall)
+        }
+        Text("${(textScale * 100).toInt()}% · Pratinjau ukuran teks", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { vm.textScale.value = 0.9f }) { Text("Kecil") }
+            OutlinedButton(onClick = { vm.textScale.value = 1f }) { Text("Normal") }
+            OutlinedButton(onClick = { vm.textScale.value = 1.15f }) { Text("Besar") }
+        }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Text("Manajemen Topic Group", style = MaterialTheme.typography.titleMedium)
         Text("Hapus hanya group yang tidak lagi digunakan komponen. Group yang masih dipakai akan ditolak agar relasi data tidak rusak.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
@@ -899,8 +912,10 @@ private fun ComponentEditorDialog(accounts: List<AccountEntity>, topics: List<To
     var valueOn by remember { mutableStateOf(existing?.valueOn ?: "1") }
     var valueOff by remember { mutableStateOf(existing?.valueOff ?: "0") }
     var icon by remember { mutableStateOf(existing?.icon ?: "widgets") }
-    var activeColor by remember { mutableStateOf(existing?.colorActive ?: "#00BCD4") }
-    var inactiveColor by remember { mutableStateOf(existing?.colorInactive ?: "#64748B") }
+    var activeColor by remember { mutableStateOf(existing?.colorActive?.takeUnless { it == "@THEME_ACTIVE" } ?: "#00BCD4") }
+    var activeFollowsTheme by remember { mutableStateOf(existing?.colorActive == "@THEME_ACTIVE") }
+    var inactiveColor by remember { mutableStateOf(existing?.colorInactive?.takeUnless { it == "@THEME_INACTIVE" } ?: "#64748B") }
+    var inactiveFollowsTheme by remember { mutableStateOf(existing?.colorInactive == "@THEME_INACTIVE") }
     var minValue by remember { mutableStateOf((existing?.minValue ?: 0f).toString()) }
     var maxValue by remember { mutableStateOf((existing?.maxValue ?: 100f).toString()) }
     var unit by remember { mutableStateOf(existing?.unit.orEmpty()) }
@@ -960,22 +975,34 @@ private fun ComponentEditorDialog(accounts: List<AccountEntity>, topics: List<To
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) { listOf("widgets", "power", "sensors", "thermostat", "light", "settings", "timer", "devices").forEach { key -> FilterChip(icon == key, { icon = key }, label = { Text(key) }) } }
                     Text("Warna aktif", style = MaterialTheme.typography.labelMedium)
                     Text("Warna indikator saat perangkat ON", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    ColorPalette(colorOptions, activeColor, { activeColor = it })
-                    OutlinedTextField(
-                        value = activeColor, onValueChange = { candidate ->
-                            val normalized = candidate.trim().uppercase()
-                            if (normalized.matches(Regex("^#[0-9A-F]{0,6}$"))) activeColor = normalized
-                        }, label = { Text("HEX aktif") }, singleLine = true, modifier = Modifier.fillMaxWidth()
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Ikuti warna tema", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        Switch(checked = activeFollowsTheme, onCheckedChange = { activeFollowsTheme = it })
+                    }
+                    if (!activeFollowsTheme) {
+                        ColorPalette(colorOptions, activeColor, { activeColor = it })
+                        OutlinedTextField(
+                            value = activeColor, onValueChange = { candidate ->
+                                val normalized = candidate.trim().uppercase()
+                                if (normalized.matches(Regex("^#[0-9A-F]{0,6}$"))) activeColor = normalized
+                            }, label = { Text("HEX aktif") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+                        )
+                    } else Text("Menggunakan warna utama tema aplikasi", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     Text("Warna nonaktif", style = MaterialTheme.typography.labelMedium)
                     Text("Warna indikator saat perangkat OFF", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    ColorPalette(colorOptions, inactiveColor, { inactiveColor = it })
-                    OutlinedTextField(
-                        value = inactiveColor, onValueChange = { candidate ->
-                            val normalized = candidate.trim().uppercase()
-                            if (normalized.matches(Regex("^#[0-9A-F]{0,6}$"))) inactiveColor = normalized
-                        }, label = { Text("HEX nonaktif") }, singleLine = true, modifier = Modifier.fillMaxWidth()
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Ikuti warna tema", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        Switch(checked = inactiveFollowsTheme, onCheckedChange = { inactiveFollowsTheme = it })
+                    }
+                    if (!inactiveFollowsTheme) {
+                        ColorPalette(colorOptions, inactiveColor, { inactiveColor = it })
+                        OutlinedTextField(
+                            value = inactiveColor, onValueChange = { candidate ->
+                                val normalized = candidate.trim().uppercase()
+                                if (normalized.matches(Regex("^#[0-9A-F]{0,6}$"))) inactiveColor = normalized
+                            }, label = { Text("HEX nonaktif") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+                        )
+                    } else Text("Menggunakan warna nonaktif tema aplikasi", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("KOMUNIKASI MQTT", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                     OutlinedTextField(pub, { pub = it.trim(); error = "" }, label = { Text("Publish Topic (opsional untuk sensor)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(sub, { sub = it.trim(); error = "" }, label = { Text("Subscribe Topic (opsional untuk tombol) ") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -1055,7 +1082,7 @@ private fun ComponentEditorDialog(accounts: List<AccountEntity>, topics: List<To
                                 } else onPayload
                                 val finalOff = if (type == "TIMER") JSONObject().put("action", "cancel").put("channel", timerChannel).toString() else if (type == "SCHEDULE") finalOn else offPayload
                                 val finalPath = if (type == "SCHEDULE") "$.channels[${scheduleChannel - 1}]" else if (type == "TIMER") "$.channels[${timerChannel - 1}].remainingMs" else jsonPath.trim()
-                                onSave(ComponentEntity(id, topicId, name.trim(), type, pub.trim(), sub.trim(), finalOn, finalOff, if (finalOn.trim().startsWith("{") || finalOff.trim().startsWith("{")) "JSON" else "RAW_TEXT", finalPath, valueOn, valueOff, minValue.toFloatOrNull() ?: 0f, maxValue.toFloatOrNull() ?: 100f, unit, qos.toIntOrNull()?.coerceIn(0, 2) ?: 0, retained, icon, activeColor, inactiveColor), addToDashboard, size)
+                                onSave(ComponentEntity(id, topicId, name.trim(), type, pub.trim(), sub.trim(), finalOn, finalOff, if (finalOn.trim().startsWith("{") || finalOff.trim().startsWith("{")) "JSON" else "RAW_TEXT", finalPath, valueOn, valueOff, minValue.toFloatOrNull() ?: 0f, maxValue.toFloatOrNull() ?: 100f, unit, qos.toIntOrNull()?.coerceIn(0, 2) ?: 0, retained, icon, if (activeFollowsTheme) "@THEME_ACTIVE" else activeColor, if (inactiveFollowsTheme) "@THEME_INACTIVE" else inactiveColor), addToDashboard, size)
                             }
                         }
                     }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Simpan") }

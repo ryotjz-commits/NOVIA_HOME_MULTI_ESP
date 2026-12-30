@@ -11,7 +11,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 @Composable
-fun N2Theme(dark: Boolean, accent: String = "Cyan", content: @Composable () -> Unit) {
+fun N2Theme(dark: Boolean, accent: String = "Cyan", textScale: Float = 1f, content: @Composable () -> Unit) {
     val primary = when (accent) {
         "Lime" -> if (dark) Color(0xFFA3E635) else Color(0xFF5D8718)
         "Magenta" -> if (dark) Color(0xFFE879F9) else Color(0xFFA21CAF)
@@ -64,58 +64,59 @@ fun N2Theme(dark: Boolean, accent: String = "Cyan", content: @Composable () -> U
         )
     }
 
+    val scale = textScale.coerceIn(0.85f, 1.30f)
     val typography = Typography(
         headlineSmall = TextStyle(
-            fontSize = 20.sp,
-            lineHeight = 25.sp,
+            fontSize = (20 * scale).sp,
+            lineHeight = (25 * scale).sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = (-0.3).sp
         ),
         titleLarge = TextStyle(
-            fontSize = 18.sp,
-            lineHeight = 22.sp,
+            fontSize = (18 * scale).sp,
+            lineHeight = (22 * scale).sp,
             fontWeight = FontWeight.SemiBold,
             letterSpacing = (-0.2).sp
         ),
         titleMedium = TextStyle(
-            fontSize = 16.sp,
-            lineHeight = 19.sp,
+            fontSize = (16 * scale).sp,
+            lineHeight = (19 * scale).sp,
             fontWeight = FontWeight.SemiBold
         ),
         titleSmall = TextStyle(
-            fontSize = 14.sp,
-            lineHeight = 17.sp,
+            fontSize = (14 * scale).sp,
+            lineHeight = (17 * scale).sp,
             fontWeight = FontWeight.SemiBold
         ),
         bodyLarge = TextStyle(
-            fontSize = 15.sp,
-            lineHeight = 19.sp,
+            fontSize = (15 * scale).sp,
+            lineHeight = (19 * scale).sp,
             fontWeight = FontWeight.Normal
         ),
         bodyMedium = TextStyle(
-            fontSize = 14.sp,
-            lineHeight = 17.sp,
+            fontSize = (14 * scale).sp,
+            lineHeight = (17 * scale).sp,
             fontWeight = FontWeight.Medium
         ),
         bodySmall = TextStyle(
-            fontSize = 12.sp,
-            lineHeight = 13.sp,
+            fontSize = (12 * scale).sp,
+            lineHeight = (13 * scale).sp,
             fontWeight = FontWeight.Normal
         ),
         labelLarge = TextStyle(
-            fontSize = 12.sp,
-            lineHeight = 13.sp,
+            fontSize = (12 * scale).sp,
+            lineHeight = (13 * scale).sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.6.sp
         ),
         labelMedium = TextStyle(
-            fontSize = 12.sp,
-            lineHeight = 13.sp,
+            fontSize = (12 * scale).sp,
+            lineHeight = (13 * scale).sp,
             fontWeight = FontWeight.Medium
         ),
         labelSmall = TextStyle(
-            fontSize = 11.sp,
-            lineHeight = 11.sp,
+            fontSize = (11 * scale).sp,
+            lineHeight = (11 * scale).sp,
             fontWeight = FontWeight.Medium,
             letterSpacing = 0.3.sp
         )

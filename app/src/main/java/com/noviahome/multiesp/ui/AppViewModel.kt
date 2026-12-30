@@ -31,7 +31,8 @@ class AppViewModel(
     private val appContext: Context,
     initialThemeMode: String = "System",
     initialDarkMode: Boolean = false,
-    initialAccent: String = "Cyan"
+    initialAccent: String = "Cyan",
+    initialTextScale: Float = 1f
 ) : ViewModel() {
     val topics = repo.topics.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val accounts = repo.accounts.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -42,6 +43,7 @@ class AppViewModel(
     val darkMode = MutableStateFlow(initialDarkMode)
     val themeMode = MutableStateFlow(initialThemeMode)
     val accent = MutableStateFlow(initialAccent)
+    val textScale = MutableStateFlow(initialTextScale.coerceIn(0.85f, 1.30f))
     init {
         viewModelScope.launch {
             repo.resetStaleConnectionStatuses()
@@ -199,10 +201,11 @@ class AppViewModel(
             context: Context,
             themeMode: String = "System",
             darkMode: Boolean = false,
-            accent: String = "Cyan"
+            accent: String = "Cyan",
+            textScale: Float = 1f
         ) = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST") override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                AppViewModel(repo, context.applicationContext, themeMode, darkMode, accent) as T
+                AppViewModel(repo, context.applicationContext, themeMode, darkMode, accent, textScale) as T
         }
     }
 }

@@ -36,19 +36,22 @@ class MainActivity : ComponentActivity() {
         val initialTheme = themePrefs.getString("mode", "System")?.takeIf { it in setOf("System", "Light", "Dark") } ?: "System"
         val initialDark = themePrefs.getBoolean("dark", false)
         val initialAccent = themePrefs.getString("accent", "Cyan") ?: "Cyan"
+        val initialTextScale = themePrefs.getFloat("text_scale", 1f).coerceIn(0.85f, 1.30f)
         setContent {
-            val vm: AppViewModel = viewModel(factory = AppViewModel.factory(repository, applicationContext, initialTheme, initialDark, initialAccent))
+            val vm: AppViewModel = viewModel(factory = AppViewModel.factory(repository, applicationContext, initialTheme, initialDark, initialAccent, initialTextScale))
             val darkMode = vm.darkMode.collectAsState().value
             val themeMode = vm.themeMode.collectAsState().value
             val accent = vm.accent.collectAsState().value
+            val textScale = vm.textScale.collectAsState().value
             val systemDark = isSystemInDarkTheme()
             val isDark = when (themeMode) { "Light" -> false; "Dark" -> true; else -> systemDark }
 
-            LaunchedEffect(themeMode, darkMode, accent) {
+            LaunchedEffect(themeMode, darkMode, accent, textScale) {
                 themePrefs.edit()
                     .putString("mode", themeMode)
                     .putBoolean("dark", darkMode)
                     .putString("accent", accent)
+                    .putFloat("text_scale", textScale)
                     .apply()
             }
 
@@ -67,7 +70,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            N2Theme(dark = isDark, accent = accent) {
+            N2Theme(dark = isDark, accent = accent, textScale = textScale) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
