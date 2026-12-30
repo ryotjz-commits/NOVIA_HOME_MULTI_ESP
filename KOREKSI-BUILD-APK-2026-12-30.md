@@ -3,20 +3,24 @@
 ## Dasar koreksi
 Mengacu pada log `7_Build debug APK.txt`, build gagal pada task `:app:compileDebugKotlin`.
 
-## Akar masalah
-Terdapat dua deklarasi fungsi Compose dengan signature identik:
-- `ui/theme/N2Theme.kt`
-- `ui/theme/Theme.kt`
+## Akar masalah yang terkonfirmasi
+Di package `com.noviahome.multiesp.ui` terdapat dua file yang sama-sama mendeklarasikan fungsi top-level Compose dengan signature identik:
 
-Keduanya mendeklarasikan `N2Theme(dark: Boolean, accent: String = "Cyan", content: @Composable () -> Unit)`.
-Akibatnya Kotlin melaporkan `Conflicting overloads` dan pemanggilan `N2Theme(...)` di `MainActivity.kt` menjadi ambigu. Error `@Composable invocations can only happen...` pada baris 59 dan 61 merupakan error lanjutan dari resolusi fungsi yang gagal.
+- `N2App.kt`: `fun N2App(vm: AppViewModel)`
+- `N2App-v2.kt`: `fun N2App(vm: AppViewModel)`
 
-## Koreksi
-- Mempertahankan `N2Theme.kt` sebagai implementasi tema utama. File ini memiliki color scheme dark/light dan typography yang lebih lengkap.
-- Menghapus `ui/theme/Theme.kt` yang menduplikasi deklarasi `N2Theme`.
-- `MainActivity.kt` tetap mengimpor `com.noviahome.multiesp.ui.theme.N2Theme`; tidak perlu mengubah pemanggilan tema.
+Kotlin mengompilasi kedua file dalam package yang sama. Karena kedua deklarasi memiliki nama dan parameter identik, pemanggilan `N2App(vm)` dari `MainActivity.kt` menjadi ambigu dan compiler melaporkan `Conflicting overloads`.
+
+## Koreksi yang diterapkan
+- Mempertahankan implementasi `N2App-v2.kt` yang lebih baru (termasuk animasi dan perbaikan visual).
+- Menghapus implementasi lama `N2App.kt` yang menduplikasi deklarasi fungsi.
+- Menamai ulang file implementasi yang dipertahankan menjadi `N2App.kt` agar struktur source tetap bersih.
+- Tidak mengubah import `MainActivity.kt`; `import com.noviahome.multiesp.ui.N2App` tetap valid.
+
+## Catatan log
+Peringatan `Unable to strip ... .so` bukan penyebab kegagalan. Task yang gagal adalah `:app:compileDebugKotlin` karena deklarasi fungsi duplikat.
 
 ## Validasi
-- Memastikan hanya ada satu deklarasi `fun N2Theme(...)` di source Kotlin.
-- Memastikan import `MainActivity.kt` mengarah ke implementasi yang dipertahankan.
-- Build APK belum dapat dinyatakan lulus hanya dari koreksi statis ini. Jalankan kembali `gradle --no-daemon --stacktrace assembleDebug` di GitHub Actions. Peringatan `Unable to strip...` pada log sebelumnya bukan penyebab kegagalan build.
+- Source diperiksa: hanya ada satu deklarasi `fun N2App(vm: AppViewModel)`.
+- ZIP hasil koreksi diuji integritasnya.
+- Build Gradle penuh perlu dijalankan kembali di GitHub Actions untuk mengonfirmasi kompilasi APK. Koreksi source ini belum boleh disebut build sukses sebelum CI selesai.

@@ -3,6 +3,21 @@ package com.noviahome.multiesp.ui
 import android.app.TimePickerDialog
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -14,6 +29,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -91,9 +110,14 @@ fun N2App(vm: AppViewModel) {
     if (showEditor) ComponentEditorDialog(accounts, vm.topics.collectAsState().value, selectedComponent, onDuplicate = { selectedComponent?.let { vm.cloneComponent(it.id) }; showEditor = false; selectedComponent = null }, onDismiss = { showEditor = false; selectedComponent = null }, onSave = { component, add, size -> vm.saveComponent(component, add, size); showEditor = false; selectedComponent = null })
 }
 
-private fun Modifier.drawBehindBorderTop(color: Color) = this.then(
-    Modifier.background(color = Color.Transparent)
-)
+private fun Modifier.drawBehindBorderTop(color: Color) = this.drawBehind {
+    drawLine(
+        color = color,
+        start = Offset(0f, 0f),
+        end = Offset(size.width, 0f),
+        strokeWidth = 1.dp.toPx()
+    )
+}
 
 @Composable
 private fun DashboardScreen(accounts: List<AccountEntity>, panels: List<PanelWithComponent>, values: Map<String, String>, vm: AppViewModel, onAdd: () -> Unit, onEdit: (String) -> Unit) {
@@ -133,11 +157,24 @@ private fun DashboardScreen(accounts: List<AccountEntity>, panels: List<PanelWit
                 .padding(top = 5.dp, bottom = 8.dp)
         ) {
             (listOf("Semua") + accounts.map { it.name }).forEach { name ->
+                val isSelected = accountFilter == name
+                val chipPrimary = MaterialTheme.colorScheme.primary
                 FilterChip(
-                    selected = accountFilter == name,
+                    selected = isSelected,
                     onClick = { accountFilter = name },
-                    label = { Text(name, style = MaterialTheme.typography.labelMedium) },
-                    shape = RoundedCornerShape(12.dp)
+                    label = { Text(name, style = MaterialTheme.typography.labelMedium, fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium) },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = chipPrimary.copy(alpha = 0.16f),
+                        selectedLabelColor = chipPrimary,
+                        selectedLeadingIconColor = chipPrimary
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = isSelected,
+                        borderColor = MaterialTheme.colorScheme.outlineVariant,
+                        selectedBorderColor = chipPrimary.copy(alpha = 0.55f)
+                    )
                 )
             }
         }
@@ -217,7 +254,12 @@ private fun LazyVerticalGridCompat(panels: List<PanelWithComponent>, values: Map
             val value = values[panel.componentId].orEmpty()
             val active = value.isNotBlank() && (value.equals(panel.valueOn, true) || value.equals("true", true) || value.equals("ON", true))
             var menu by remember(panel.id) { mutableStateOf(false) }
-            val activeColor = runCatching { Color(android.graphics.Color.parseColor(panel.activeColor)) }.getOrDefault(MaterialTheme.colorScheme.primary)
+            val themePrimary = MaterialTheme.colorScheme.primary
+            val activeColor by animateColorAsState(
+                targetValue = if (active) themePrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                animationSpec = tween(260),
+                label = "tileActiveColor"
+            )
             val numeric = value.toFloatOrNull()
             val tileHeight = when (panel.size) { "1x2", "2x2" -> 168.dp; else -> 134.dp }
 
@@ -246,7 +288,7 @@ private fun LazyVerticalGridCompat(panels: List<PanelWithComponent>, values: Map
                             Icon(
                                 componentIcon(panel.icon),
                                 null,
-                                tint = activeColor,
+                                tint = if (active) themePrimary else themePrimary.copy(alpha = 0.72f),
                                 modifier = Modifier
                                     .padding(6.dp)
                                     .size(20.dp)
@@ -331,8 +373,8 @@ private fun LazyVerticalGridCompat(panels: List<PanelWithComponent>, values: Map
                                 checked = active,
                                 onCheckedChange = { vm.toggle(panel.componentId) },
                                 colors = SwitchDefaults.colors(
-                                    checkedTrackColor = activeColor,
-                                    checkedThumbColor = Color.White
+                                    checkedTrackColor = themePrimary,
+                                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary
                                 )
                             )
                         }
