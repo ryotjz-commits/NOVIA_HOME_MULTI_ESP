@@ -101,10 +101,10 @@ private fun DashboardScreen(accounts: List<AccountEntity>, panels: List<PanelWit
 @Composable
 private fun LazyVerticalGridCompat(panels: List<PanelWithComponent>, values: Map<String, String>, vm: AppViewModel, onEdit: (String) -> Unit) {
     androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
-        columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(minSize = 156.dp),
+        columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(minSize = 148.dp),
         contentPadding = PaddingValues(bottom = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(panels.size, key = { panels[it].id }, span = { index ->
             androidx.compose.foundation.lazy.grid.GridItemSpan(if (panels[index].size.startsWith("2x")) maxLineSpan else 1)
@@ -115,21 +115,21 @@ private fun LazyVerticalGridCompat(panels: List<PanelWithComponent>, values: Map
             var menu by remember(panel.id) { mutableStateOf(false) }
             val activeColor = runCatching { Color(android.graphics.Color.parseColor(panel.activeColor)) }.getOrDefault(MaterialTheme.colorScheme.primary)
             val numeric = value.toFloatOrNull()
-            val tileHeight = when (panel.size) { "1x2", "2x2" -> 210.dp; else -> 164.dp }
+            val tileHeight = when (panel.size) { "1x2", "2x2" -> 190.dp; else -> 148.dp }
             Card(
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(16.dp),
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(Modifier.fillMaxWidth().heightIn(min = tileHeight).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.fillMaxWidth().heightIn(min = tileHeight).padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Surface(shape = RoundedCornerShape(12.dp), color = activeColor.copy(alpha = .12f)) {
-                            Icon(componentIcon(panel.icon), null, tint = activeColor, modifier = Modifier.padding(8.dp).size(20.dp))
+                            Icon(componentIcon(panel.icon), null, tint = activeColor, modifier = Modifier.padding(6.dp).size(18.dp))
                         }
-                        Spacer(Modifier.width(9.dp))
+                        Spacer(Modifier.width(6.dp))
                         Column(Modifier.weight(1f)) {
-                            if (panel.showLabel) Text(panel.customLabel.ifBlank { panel.componentName }, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            if (panel.showLabel) Text(panel.customLabel.ifBlank { panel.componentName }, fontWeight = FontWeight.SemiBold, maxLines = 2, softWrap = true, overflow = androidx.compose.ui.text.style.TextOverflow.Clip, style = MaterialTheme.typography.bodyMedium)
                             Text(panel.componentType.replace('_',' '), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                             componentChannel(panel.payloadOn)?.let { Text("CH$it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold) }
                         }
