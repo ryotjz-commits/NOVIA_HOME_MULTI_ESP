@@ -4,6 +4,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.collectAsState
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.Composable
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.noviahome.multiesp.data.local.AppDatabase
 import com.noviahome.multiesp.data.repository.AppRepository
@@ -20,7 +22,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             val vm: AppViewModel = viewModel(factory = AppViewModel.factory(repository))
             val darkMode = vm.darkMode.collectAsState().value
-            N2Theme(dark = darkMode) { N2App(vm) }
+            val themeMode = vm.themeMode.collectAsState().value
+            val accent = vm.accent.collectAsState().value
+            val systemDark = isSystemInDarkTheme()
+            N2Theme(dark = if (themeMode == "System") systemDark else darkMode, accent = accent) { N2App(vm) }
         }
     }
 }

@@ -390,26 +390,50 @@ private fun LogsScreen(logs: List<MqttLogEntity>, vm: AppViewModel) {
 @Composable
 private fun SettingsScreen(vm: AppViewModel) {
     val context = LocalContext.current
+    val topics by vm.topics.collectAsState()
     var notice by remember { mutableStateOf("") }
+    var deleteTarget by remember { mutableStateOf<TopicGroupEntity?>(null) }
+    var confirmReset by remember { mutableStateOf(false) }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) vm.exportJson { json -> runCatching { context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(json) } }.onSuccess { notice = "Backup berhasil disimpan" }.onFailure { notice = "Gagal menyimpan: ${it.message}" } }
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) runCatching { context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: error("File tidak dapat dibaca") }.onSuccess { json -> vm.importJson(json) { result -> notice = result.fold({ "Restore berhasil" }, { "Restore gagal: ${it.message}" }) } }.onFailure { notice = "Gagal membaca: ${it.message}" }
     }
-    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Pengaturan", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Text("Tema", style = MaterialTheme.typography.titleMedium)
-        Row(verticalAlignment = Alignment.CenterVertically) { Text("Mode gelap", modifier = Modifier.weight(1f)); Switch(vm.darkMode.value, { vm.darkMode.value = it }) }
+        Text("Tampilan", style = MaterialTheme.typography.titleMedium)
+        Text("Mode tema")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("System", "Light", "Dark").forEach { mode -> FilterChip(selected = vm.themeMode.value == mode, onClick = { vm.themeMode.value = mode; vm.darkMode.value = mode == "Dark" }, label = { Text(when(mode) { "System" -> "Sistem"; else -> mode }) }) }
+        }
         Text("Warna aksen", style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("Cyan", "Lime", "Magenta", "Orange", "Purple").forEach { FilterChip(vm.accent.value == it, { vm.accent.value = it }, label = { Text(it) }) } }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) { listOf("Cyan", "Lime", "Magenta", "Orange", "Purple", "Blue", "Red").forEach { FilterChip(vm.accent.value == it, { vm.accent.value = it }, label = { Text(it) }) } }
+        HorizontalDivider()
+        Text("Manajemen Topic Group", style = MaterialTheme.typography.titleMedium)
+        Text("Hapus hanya group yang tidak lagi digunakan komponen. Group yang masih dipakai akan ditolak agar relasi data tidak rusak.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        if (topics.isEmpty()) Text("Belum ada Topic Group.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        topics.forEach { topic ->
+            Card { Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) { Text(topic.name, fontWeight = FontWeight.SemiBold); Text(topic.baseTopic, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                IconButton(onClick = { deleteTarget = topic }) { Icon(Icons.Default.DeleteOutline, "Hapus Topic Group", tint = MaterialTheme.colorScheme.error) }
+            } }
+        }
         HorizontalDivider()
         Text("Backup & Restore", style = MaterialTheme.typography.titleMedium)
         Text("Ekspor atau pulihkan akun, topic group, komponen, dan susunan tile dalam satu file JSON.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Button(onClick = { exportLauncher.launch("N2IotMqtt-backup.json") }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.FileUpload, null); Spacer(Modifier.width(8.dp)); Text("Export konfigurasi JSON") }
         OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/json", "text/*")) }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.FileDownload, null); Spacer(Modifier.width(8.dp)); Text("Import / Restore JSON") }
+        HorizontalDivider()
+        Text("Pemeliharaan", style = MaterialTheme.typography.titleMedium)
+        OutlinedButton(onClick = { vm.resetLogs(); notice = "Log MQTT dibersihkan" }, modifier = Modifier.fillMaxWidth()) { Text("Hapus log MQTT") }
+        OutlinedButton(onClick = { vm.resetDashboard(); notice = "Panel dashboard dikosongkan. Komponen tetap tersimpan." }, modifier = Modifier.fillMaxWidth()) { Text("Reset susunan Dashboard") }
+        Button(onClick = { confirmReset = true }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error), modifier = Modifier.fillMaxWidth()) { Text("Reset seluruh data lokal") }
+        Text("Reset seluruh data akan menghapus akun broker, Topic Group, komponen, panel, dan log dari perangkat ini. Data di broker/ESP32 tidak dihapus.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
     }
+    deleteTarget?.let { target -> AlertDialog(onDismissRequest = { deleteTarget = null }, title = { Text("Hapus Topic Group?") }, text = { Text("Group '${target.name}' hanya dapat dihapus jika tidak dipakai komponen. Komponen dan panel tidak akan dihapus otomatis.") }, confirmButton = { TextButton(onClick = { vm.deleteTopic(target) { result -> notice = result.fold({ "Topic Group dihapus" }, { it.message ?: "Gagal menghapus group" }) }; deleteTarget = null }) { Text("Hapus", color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Batal") } }) }
+    if (confirmReset) AlertDialog(onDismissRequest = { confirmReset = false }, title = { Text("Reset seluruh data lokal?") }, text = { Text("Tindakan ini tidak dapat dibatalkan. Export backup terlebih dahulu jika data masih diperlukan.") }, confirmButton = { TextButton(onClick = { vm.resetAllLocalData(); confirmReset = false; notice = "Seluruh data lokal telah direset" }) { Text("Reset", color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Batal") } })
 }
 
 @Composable

@@ -18,6 +18,7 @@ class AppViewModel(private val repo: AppRepository) : ViewModel() {
     val logs = repo.logs.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val values = repo.values
     val darkMode = MutableStateFlow(false)
+    val themeMode = MutableStateFlow("System")
     val accent = MutableStateFlow("Cyan")
     init { viewModelScope.launch { repo.resetStaleConnectionStatuses(); repo.seedIfEmpty() } }
     fun saveAccount(name: String, host: String, port: Int, username: String, password: String, useWebSocket: Boolean = false, useSSL: Boolean = true) = viewModelScope.launch {
@@ -53,7 +54,10 @@ class AppViewModel(private val repo: AppRepository) : ViewModel() {
             onResult(Result.failure(error))
         }
     }
-    fun deleteTopic(topic: TopicGroupEntity) = viewModelScope.launch { repo.deleteTopic(topic) }
+    fun deleteTopic(topic: TopicGroupEntity, onResult: (Result<Unit>) -> Unit = {}) = viewModelScope.launch { onResult(runCatching { repo.deleteTopic(topic) }) }
+    fun resetDashboard() = viewModelScope.launch { repo.resetDashboard() }
+    fun resetLogs() = viewModelScope.launch { repo.resetLogs() }
+    fun resetAllLocalData() = viewModelScope.launch { repo.resetAllLocalData() }
     fun publishValue(componentId: String, payload: String) = viewModelScope.launch {
         val component = repo.component(componentId) ?: return@launch
         val accountId = repo.accountIdForComponent(componentId) ?: return@launch

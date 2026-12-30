@@ -5,8 +5,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
 @Composable
-fun N2Theme(dark: Boolean, content: @Composable () -> Unit) {
-    val scheme = if (dark) darkColorScheme(primary = Color(0xFF62D9E8), secondary = Color(0xFFB7E36A), background = Color(0xFF101820), surface = Color(0xFF19232D))
-    else lightColorScheme(primary = Color(0xFF008FA3), secondary = Color(0xFF709B26), background = Color(0xFFF5F8FA), surface = Color.White)
+fun N2Theme(dark: Boolean, accent: String = "Cyan", content: @Composable () -> Unit) {
+    val primary = when (accent) {
+        "Lime" -> Color(0xFF709B26)
+        "Magenta" -> Color(0xFFC026D3)
+        "Orange" -> Color(0xFFEA580C)
+        "Purple" -> Color(0xFF7C3AED)
+        "Blue" -> Color(0xFF2563EB)
+        "Red" -> Color(0xFFDC2626)
+        else -> if (dark) Color(0xFF62D9E8) else Color(0xFF008FA3)
+    }
+    val secondary = if (dark) Color(0xFFB7E36A) else Color(0xFF709B26)
+    val scheme = if (dark) darkColorScheme(primary = primary, secondary = secondary, background = Color(0xFF101820), surface = Color(0xFF19232D))
+    else lightColorScheme(primary = primary, secondary = secondary, background = Color(0xFFF5F8FA), surface = Color.White)
     MaterialTheme(colorScheme = scheme, typography = Typography(), content = content)
 }

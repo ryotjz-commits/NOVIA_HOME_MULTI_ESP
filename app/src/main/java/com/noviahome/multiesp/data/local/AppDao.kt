@@ -10,6 +10,7 @@ interface AppDao {
     @Query("SELECT COUNT(*) FROM accounts WHERE id=:id") suspend fun accountExists(id: String): Int
     @Query("SELECT COUNT(*) FROM topic_groups WHERE accountId=:accountId AND LOWER(name)=LOWER(:name) AND id != :excludeId") suspend fun topicNameExists(accountId: String, name: String, excludeId: String): Int
     @Query("SELECT * FROM topic_groups WHERE id=:id LIMIT 1") suspend fun topicById(id: String): TopicGroupEntity?
+    @Query("SELECT COUNT(*) FROM components WHERE topicGroupId=:topicId") suspend fun componentCountForTopic(topicId: String): Int
     @Query("UPDATE accounts SET status = 'DISCONNECTED'") suspend fun resetConnectionStatuses()
     // Update only the status column. Never REPLACE an account row during MQTT lifecycle changes:
     // SQLite REPLACE performs DELETE+INSERT and ON DELETE CASCADE would erase topic groups/components/panels.

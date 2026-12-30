@@ -114,7 +114,14 @@ class AppRepository(private val dao: AppDao, val mqtt: MqttManager) {
         dao.topicById(item.id)
             ?: throw IllegalStateException("Penyimpanan belum terkonfirmasi oleh database. Coba lagi.")
     }
-    suspend fun deleteTopic(item: TopicGroupEntity) = dao.deleteTopic(item)
+    suspend fun deleteTopic(item: TopicGroupEntity) {
+        val used = dao.componentCountForTopic(item.id)
+        require(used == 0) { "Topic Group masih digunakan oleh $used komponen. Pindahkan atau hapus komponennya terlebih dahulu." }
+        dao.deleteTopic(item)
+    }
+    suspend fun resetDashboard() = dao.clearPanels()
+    suspend fun resetLogs() = dao.clearLogs()
+    suspend fun resetAllLocalData() { dao.clearPanels(); dao.clearComponents(); dao.clearTopics(); dao.clearAccounts(); dao.clearLogs() }
     suspend fun deletePanel(panelId: String) = dao.panelById(panelId)?.let { dao.deletePanel(it) }
     suspend fun clearLogs() = dao.clearLogs()
     suspend fun logOutbound(accountId: String, topic: String, payload: String) {
