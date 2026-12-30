@@ -184,7 +184,7 @@ private fun componentIcon(key: String) = when (key.lowercase()) {
 @Composable
 private fun AccountsScreen(accounts: List<AccountEntity>, topics: List<TopicGroupEntity>, vm: AppViewModel) {
     var dialog by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("") }; var host by remember { mutableStateOf("") }; var port by remember { mutableStateOf("8883") }; var username by remember { mutableStateOf("") }; var password by remember { mutableStateOf("") }; var websocket by remember { mutableStateOf(false) }; var tls by remember { mutableStateOf(true) }; var topicAccount by remember { mutableStateOf<AccountEntity?>(null) }; var topicName by remember { mutableStateOf("") }; var topicBase by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }; var host by remember { mutableStateOf("") }; var port by remember { mutableStateOf("8883") }; var username by remember { mutableStateOf("") }; var password by remember { mutableStateOf("") }; var websocket by remember { mutableStateOf(false) }; var tls by remember { mutableStateOf(true) }; var topicAccount by remember { mutableStateOf<AccountEntity?>(null) }; var topicName by remember { mutableStateOf("") }; var topicBase by remember { mutableStateOf("") }; var topicSaving by remember { mutableStateOf(false) }; var topicError by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Text("Akun / Broker", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(14.dp))
@@ -200,7 +200,7 @@ private fun AccountsScreen(accounts: List<AccountEntity>, topics: List<TopicGrou
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Button(onClick = { if (account.status == "CONNECTED") vm.disconnect(account) else vm.connect(account) }) { Text(if (account.status == "CONNECTED") "Disconnect" else "Connect") }
-                            OutlinedButton(onClick = { topicAccount = account; topicName = ""; topicBase = "" }) { Text("Tambah Topic Group") }
+                            OutlinedButton(onClick = { topicAccount = account; topicName = ""; topicBase = ""; topicError = null; topicSaving = false }) { Text("Tambah Topic Group") }
                         }
                         topics.filter { it.accountId == account.id }.forEach { topic -> Text("• ${topic.name}  ·  ${topic.baseTopic}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
@@ -221,11 +221,50 @@ private fun AccountsScreen(accounts: List<AccountEntity>, topics: List<TopicGrou
             Text("EMQX N2 Smart menggunakan MQTT TLS port 8883. Sesuaikan dengan broker yang dipakai.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }, confirmButton = { TextButton(onClick = { if (name.isNotBlank() && host.isNotBlank()) vm.saveAccount(name, host, port.toIntOrNull() ?: if (websocket) { if (tls) 443 else 80 } else { if (tls) 8883 else 1883 }, username, password, websocket, tls); dialog = false }) { Text("Simpan") } }, dismissButton = { TextButton(onClick = { dialog = false }) { Text("Batal") } })
-    topicAccount?.let { account -> AlertDialog(onDismissRequest = { topicAccount = null }, title = { Text("Topic Group baru") }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Broker: ${account.name}")
-        OutlinedTextField(topicName, { topicName = it }, label = { Text("Nama group") }, singleLine = true)
-        OutlinedTextField(topicBase, { topicBase = it }, label = { Text("Base topic MQTT") }, singleLine = true, placeholder = { Text("contoh: n2/device01") })
-    } }, confirmButton = { TextButton(onClick = { if (topicName.isNotBlank() && topicBase.isNotBlank()) vm.saveTopic(TopicGroupEntity(UUID.randomUUID().toString(), account.id, topicName.trim(), topicBase.trim().trim('/'))); topicAccount = null }) { Text("Simpan") } }, dismissButton = { TextButton(onClick = { topicAccount = null }) { Text("Batal") } }) }
+    topicAccount?.let { account ->
+        AlertDialog(
+            onDismissRequest = { if (!topicSaving) topicAccount = null },
+            title = { Text("Topic Group baru") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Broker: ${account.name}", style = MaterialTheme.typography.labelMedium)
+                    OutlinedTextField(
+                        value = topicName,
+                        onValueChange = { topicName = it; topicError = null },
+                        label = { Text("Nama group") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth(), enabled = !topicSaving
+                    )
+                    OutlinedTextField(
+                        value = topicBase,
+                        onValueChange = { topicBase = it; topicError = null },
+                        label = { Text("Base topic MQTT") }, singleLine = true,
+                        placeholder = { Text("contoh: novia/esp1") },
+                        supportingText = { Text("Tanpa wildcard + atau #. Topic lengkap diatur pada masing-masing komponen.") },
+                        modifier = Modifier.fillMaxWidth(), enabled = !topicSaving
+                    )
+                    topicError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    if (topicSaving) LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !topicSaving, onClick = {
+                    val n = topicName.trim(); val b = topicBase.trim().trim('/')
+                    when {
+                        n.isBlank() -> topicError = "Nama Topic Group wajib diisi."
+                        b.isBlank() -> topicError = "Base topic wajib diisi."
+                        else -> {
+                            topicSaving = true
+                            vm.saveTopic(TopicGroupEntity(UUID.randomUUID().toString(), account.id, n, b)) { result ->
+                                topicSaving = false
+                                result.onSuccess { topicAccount = null }.onFailure { topicError = it.message ?: "Gagal menyimpan Topic Group." }
+                            }
+                        }
+                    }
+                }) { Text(if (topicSaving) "Menyimpan…" else "Simpan") }
+            },
+            dismissButton = { TextButton(enabled = !topicSaving, onClick = { topicAccount = null }) { Text("Batal") } }
+        )
+    }
 }
 
 @Composable

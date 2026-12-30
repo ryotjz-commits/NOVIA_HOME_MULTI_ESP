@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.Flow
 interface AppDao {
     @Query("SELECT * FROM accounts ORDER BY name") fun accounts(): Flow<List<AccountEntity>>
     @Query("SELECT * FROM accounts WHERE id=:id") suspend fun account(id: String): AccountEntity?
+    @Query("SELECT COUNT(*) FROM accounts WHERE id=:id") suspend fun accountExists(id: String): Int
+    @Query("SELECT COUNT(*) FROM topic_groups WHERE accountId=:accountId AND LOWER(name)=LOWER(:name) AND id != :excludeId") suspend fun topicNameExists(accountId: String, name: String, excludeId: String): Int
     @Query("UPDATE accounts SET status = 'DISCONNECTED'") suspend fun resetConnectionStatuses()
     @Query("DELETE FROM panels") suspend fun clearPanels()
     @Query("DELETE FROM components") suspend fun clearComponents()
@@ -23,7 +25,7 @@ interface AppDao {
     @Delete suspend fun deleteAccount(item: AccountEntity)
     @Query("SELECT * FROM topic_groups WHERE accountId=:accountId ORDER BY name") fun topics(accountId: String): Flow<List<TopicGroupEntity>>
     @Query("SELECT * FROM topic_groups ORDER BY name") fun allTopics(): Flow<List<TopicGroupEntity>>
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveTopic(item: TopicGroupEntity)
+    @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun saveTopic(item: TopicGroupEntity)
     @Delete suspend fun deleteTopic(item: TopicGroupEntity)
     @Query("SELECT * FROM components WHERE topicGroupId=:topicId ORDER BY name") fun components(topicId: String): Flow<List<ComponentEntity>>
     @Query("SELECT c.* FROM components c JOIN topic_groups t ON c.topicGroupId=t.id WHERE t.accountId=:accountId") suspend fun componentsForAccount(accountId: String): List<ComponentEntity>
@@ -41,6 +43,29 @@ interface AppDao {
     @Insert suspend fun addLog(item: MqttLogEntity)
     @Query("SELECT * FROM mqtt_logs ORDER BY timestamp DESC LIMIT 500") fun logs(): Flow<List<MqttLogEntity>>
     @Query("DELETE FROM mqtt_logs") suspend fun clearLogs()
+
+    /** Replace imported data atomically so a failed restore never leaves a half-empty database. */
+    @Transaction
+    suspend fun replaceAllData(
+        accounts: List<AccountEntity>,
+        topics: List<TopicGroupEntity>,
+        components: List<ComponentEntity>,
+        panels: List<PanelEntity>
+    ) {
+        clearPanels()
+        clearComponents()
+        clearTopics()
+        clearAccounts()
+        saveAccounts(accounts.map { it.copy(status = "DISCONNECTED") })
+        saveTopics(topics)
+        saveComponents(components)
+        savePanels(panels)
+    }
+
+    @Transaction
+    suspend fun updatePanelOrders(items: List<PanelEntity>) {
+        items.forEach { updatePanelLayout(it.id, it.sortOrder, it.size) }
+    }
 }
 
 data class PanelWithComponent(

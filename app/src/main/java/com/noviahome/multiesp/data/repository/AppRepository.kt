@@ -71,7 +71,20 @@ class AppRepository(private val dao: AppDao, val mqtt: MqttManager) {
     suspend fun accountIdForComponent(id: String): String? = dao.componentsForAllAccounts().firstOrNull { it.id == id }?.let { dao.accountIdForTopic(it.topicGroupId) }
     suspend fun saveComponent(item: ComponentEntity) = dao.saveComponent(item)
     suspend fun deleteComponent(item: ComponentEntity) = dao.deleteComponent(item)
-    suspend fun saveTopic(item: TopicGroupEntity) = dao.saveTopic(item)
+    suspend fun saveTopic(item: TopicGroupEntity) = withContext(Dispatchers.IO) {
+        val name = item.name.trim()
+        val base = item.baseTopic.trim().trim('/')
+        require(dao.accountExists(item.accountId) > 0) { "Akun MQTT tidak ditemukan. Muat ulang halaman akun." }
+        require(name.isNotBlank()) { "Nama Topic Group wajib diisi." }
+        require(base.isNotBlank()) { "Base topic wajib diisi." }
+        require(name.length <= 60) { "Nama Topic Group maksimal 60 karakter." }
+        require(base.length <= 200) { "Base topic maksimal 200 karakter." }
+        require(!base.any { it.isWhitespace() }) { "Base topic tidak boleh mengandung spasi." }
+        require(!base.contains('+') && !base.contains('#')) { "Base topic group tidak boleh memakai wildcard + atau #." }
+        require(base.split('/').none { it.isBlank() }) { "Base topic memiliki segmen kosong. Periksa tanda /." }
+        require(dao.topicNameExists(item.accountId, name, item.id) == 0) { "Nama Topic Group sudah digunakan pada akun ini." }
+        dao.saveTopic(item.copy(name = name, baseTopic = base))
+    }
     suspend fun deleteTopic(item: TopicGroupEntity) = dao.deleteTopic(item)
     suspend fun deletePanel(panelId: String) = dao.panelById(panelId)?.let { dao.deletePanel(it) }
     suspend fun clearLogs() = dao.clearLogs()
@@ -102,9 +115,8 @@ class AppRepository(private val dao: AppDao, val mqtt: MqttManager) {
         require(backupComponents.all { c -> backupTopics.any { it.id == c.topicGroupId } }) { "Relasi topic pada backup tidak valid" }
         require(backupPanels.all { p -> backupComponents.any { it.id == p.componentId } }) { "Relasi panel pada backup tidak valid" }
         // Semua struktur dan relasi divalidasi sebelum database lama disentuh.
-        dao.clearPanels(); dao.clearComponents(); dao.clearTopics(); dao.clearAccounts(); dao.clearLogs()
-        backupAccounts.forEach { dao.saveAccount(it.copy(status = "DISCONNECTED")) }
-        dao.saveTopics(backupTopics); dao.saveComponents(backupComponents); dao.savePanels(backupPanels)
+        dao.replaceAllData(backupAccounts, backupTopics, backupComponents, backupPanels)
+        dao.clearLogs()
     }
 
     suspend fun updatePanel(panelId: String, order: Int, size: String) = dao.updatePanelLayout(panelId, order, size)
@@ -125,6 +137,6 @@ class AppRepository(private val dao: AppDao, val mqtt: MqttManager) {
         if (from < 0 || from == to) return
         val moving = ordered.removeAt(from)
         ordered.add(to, moving)
-        ordered.forEachIndexed { index, panel -> dao.updatePanelLayout(panel.id, index, panel.size) }
+        dao.updatePanelOrders(ordered.mapIndexed { index, panel -> panel.copy(sortOrder = index) })
     }
 }

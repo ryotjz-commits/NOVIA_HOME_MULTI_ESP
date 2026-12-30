@@ -42,7 +42,10 @@ class AppViewModel(private val repo: AppRepository) : ViewModel() {
         repo.deleteComponent(component)
         oldAccountId?.let { repo.mqtt.refreshSubscriptions(it) }
     }
-    fun saveTopic(topic: TopicGroupEntity) = viewModelScope.launch { repo.saveTopic(topic) }
+    fun saveTopic(topic: TopicGroupEntity, onResult: (Result<Unit>) -> Unit) = viewModelScope.launch {
+        val result = runCatching { repo.saveTopic(topic) }
+        onResult(result)
+    }
     fun deleteTopic(topic: TopicGroupEntity) = viewModelScope.launch { repo.deleteTopic(topic) }
     fun publishValue(componentId: String, payload: String) = viewModelScope.launch {
         val component = repo.component(componentId) ?: return@launch
