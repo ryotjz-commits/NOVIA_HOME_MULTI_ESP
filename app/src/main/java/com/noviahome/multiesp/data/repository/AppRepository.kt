@@ -121,7 +121,11 @@ class AppRepository(private val dao: AppDao, val mqtt: MqttManager) {
     }
     suspend fun resetDashboard() = dao.clearPanels()
     suspend fun resetLogs() = dao.clearLogs()
-    suspend fun resetAllLocalData() { dao.clearPanels(); dao.clearComponents(); dao.clearTopics(); dao.clearAccounts(); dao.clearLogs() }
+    suspend fun resetAllLocalData() {
+        // Putuskan sesi sebelum menghapus akun agar callback broker lama tidak menulis log lagi.
+        mqtt.disconnectAll()
+        dao.clearPanels(); dao.clearComponents(); dao.clearTopics(); dao.clearAccounts(); dao.clearLogs()
+    }
     suspend fun deletePanel(panelId: String) = dao.panelById(panelId)?.let { dao.deletePanel(it) }
     suspend fun clearLogs() = dao.clearLogs()
     suspend fun logOutbound(accountId: String, topic: String, payload: String) {
@@ -151,6 +155,8 @@ class AppRepository(private val dao: AppDao, val mqtt: MqttManager) {
         require(backupComponents.all { c -> backupTopics.any { it.id == c.topicGroupId } }) { "Relasi topic pada backup tidak valid" }
         require(backupPanels.all { p -> backupComponents.any { it.id == p.componentId } }) { "Relasi panel pada backup tidak valid" }
         // Semua struktur dan relasi divalidasi sebelum database lama disentuh.
+        // Tutup sesi aktif agar tidak ada client lama yang tetap memakai kredensial sebelum restore.
+        mqtt.disconnectAll()
         dao.replaceAllData(backupAccounts, backupTopics, backupComponents, backupPanels)
         dao.clearLogs()
     }

@@ -17,7 +17,9 @@ class MqttForegroundService : Service() {
             .setContentTitle("N2 IOT MQTT").setContentText("Layanan koneksi MQTT aktif").setContentIntent(pending).setOngoing(true).build()
         startForeground(42, notification)
     }
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
+    // Service ini menjaga proses tetap menjadi foreground selama koneksi dikelola aplikasi.
+    // Setelah proses aplikasi dihentikan sistem, pengguna perlu membuka aplikasi dan menyambung ulang.
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_NOT_STICKY
     override fun onBind(intent: Intent?): IBinder? = null
     companion object { const val CHANNEL = "mqtt_connection" }
 }

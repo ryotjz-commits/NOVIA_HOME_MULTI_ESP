@@ -142,5 +142,11 @@ class MqttManager(private val dao: AppDao) {
         }
     }
 
+    suspend fun disconnectAll() {
+        sessions.keys.toList().forEach { accountId -> disconnect(accountId) }
+    }
+
+    fun connectedCount(): Int = sessions.values.count { it.client.state.isConnected }
+
     fun isConnected(accountId: String): Boolean = sessions[accountId]?.client?.state?.isConnected == true
 }

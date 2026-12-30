@@ -32,13 +32,25 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val dao = AppDatabase.get(this).dao()
         val repository = AppRepository(dao, MqttManager(dao))
+        val themePrefs = getSharedPreferences("n2_theme_preferences", MODE_PRIVATE)
+        val initialTheme = themePrefs.getString("mode", "System")?.takeIf { it in setOf("System", "Light", "Dark") } ?: "System"
+        val initialDark = themePrefs.getBoolean("dark", false)
+        val initialAccent = themePrefs.getString("accent", "Cyan") ?: "Cyan"
         setContent {
-            val vm: AppViewModel = viewModel(factory = AppViewModel.factory(repository))
+            val vm: AppViewModel = viewModel(factory = AppViewModel.factory(repository, applicationContext, initialTheme, initialDark, initialAccent))
             val darkMode = vm.darkMode.collectAsState().value
             val themeMode = vm.themeMode.collectAsState().value
             val accent = vm.accent.collectAsState().value
             val systemDark = isSystemInDarkTheme()
-            val isDark = if (themeMode == "System") systemDark else darkMode
+            val isDark = when (themeMode) { "Light" -> false; "Dark" -> true; else -> systemDark }
+
+            LaunchedEffect(themeMode, darkMode, accent) {
+                themePrefs.edit()
+                    .putString("mode", themeMode)
+                    .putBoolean("dark", darkMode)
+                    .putString("accent", accent)
+                    .apply()
+            }
 
             LaunchedEffect(isDark) {
                 enableEdgeToEdge(

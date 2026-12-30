@@ -252,14 +252,13 @@ private fun LazyVerticalGridCompat(panels: List<PanelWithComponent>, values: Map
         }) { index ->
             val panel = panels[index]
             val value = values[panel.componentId].orEmpty()
-            val active = value.isNotBlank() && (value.equals(panel.valueOn, true) || value.equals("true", true) || value.equals("ON", true))
+            val active = mqttUiValueMatches(value, panel.valueOn)
             var menu by remember(panel.id) { mutableStateOf(false) }
             val themePrimary = MaterialTheme.colorScheme.primary
-            val configuredActiveColor = runCatching {
-                Color(android.graphics.Color.parseColor(panel.activeColor))
-            }.getOrDefault(themePrimary)
+            val configuredActiveColor = parseUiColor(panel.activeColor, themePrimary)
+            val configuredInactiveColor = parseUiColor(panel.colorInactive, MaterialTheme.colorScheme.onSurfaceVariant)
             val activeColor by animateColorAsState(
-                targetValue = if (active) configuredActiveColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                targetValue = if (active) configuredActiveColor else configuredInactiveColor,
                 animationSpec = tween(260),
                 label = "tileActiveColor"
             )
@@ -291,7 +290,7 @@ private fun LazyVerticalGridCompat(panels: List<PanelWithComponent>, values: Map
                             Icon(
                                 componentIcon(panel.icon),
                                 null,
-                                tint = if (active) configuredActiveColor else configuredActiveColor.copy(alpha = 0.72f),
+                                tint = if (active) configuredActiveColor else configuredInactiveColor,
                                 modifier = Modifier
                                     .padding(6.dp)
                                     .size(20.dp)
@@ -377,7 +376,9 @@ private fun LazyVerticalGridCompat(panels: List<PanelWithComponent>, values: Map
                                 onCheckedChange = { vm.toggle(panel.componentId) },
                                 colors = SwitchDefaults.colors(
                                     checkedTrackColor = configuredActiveColor,
-                                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary
+                                    checkedThumbColor = Color.White,
+                                    uncheckedTrackColor = configuredInactiveColor.copy(alpha = 0.30f),
+                                    uncheckedThumbColor = configuredInactiveColor
                                 )
                             )
                         }
@@ -843,6 +844,44 @@ private fun SettingsScreen(vm: AppViewModel) {
     if (confirmReset) AlertDialog(onDismissRequest = { confirmReset = false }, title = { Text("Reset seluruh data lokal?") }, text = { Text("Tindakan ini tidak dapat dibatalkan. Export backup terlebih dahulu jika data masih diperlukan.") }, confirmButton = { TextButton(onClick = { vm.resetAllLocalData(); confirmReset = false; notice = "Seluruh data lokal telah direset" }) { Text("Reset", color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Batal") } })
 }
 
+private fun mqttUiValueMatches(actual: String, expected: String): Boolean {
+    val a = actual.trim().trim('"').lowercase()
+    val e = expected.trim().trim('"').lowercase()
+    if (a.isBlank()) return false
+    if (a == e) return true
+    val an = a.toDoubleOrNull(); val en = e.toDoubleOrNull()
+    if (an != null && en != null) return an == en
+    return a in setOf("1", "true", "on", "yes", "aktif")
+}
+
+private fun parseUiColor(value: String, fallback: Color): Color = runCatching {
+    Color(android.graphics.Color.parseColor(value))
+}.getOrDefault(fallback)
+
+@Composable
+private fun ColorPalette(options: List<String>, selectedColor: String, onSelect: (String) -> Unit) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp)
+    ) {
+        options.forEach { hex ->
+            val selected = selectedColor.equals(hex, ignoreCase = true)
+            Box(
+                modifier = Modifier.size(38.dp).clip(CircleShape)
+                    .background(parseUiColor(hex, Color.Gray))
+                    .border(if (selected) 3.dp else 1.dp,
+                        if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant,
+                        CircleShape)
+                    .clickable { onSelect(hex) },
+                contentAlignment = Alignment.Center
+            ) {
+                if (selected) Icon(Icons.Default.Check, contentDescription = "Warna dipilih", tint = Color.White, modifier = Modifier.size(19.dp))
+            }
+        }
+    }
+}
+
 @Composable
 private fun ComponentEditorDialog(accounts: List<AccountEntity>, topics: List<TopicGroupEntity>, existing: ComponentEntity?, onDuplicate: () -> Unit, onDismiss: () -> Unit, onSave: (ComponentEntity, Boolean, String) -> Unit) {
     var name by remember { mutableStateOf(existing?.name.orEmpty()) }
@@ -856,6 +895,7 @@ private fun ComponentEditorDialog(accounts: List<AccountEntity>, topics: List<To
     var valueOff by remember { mutableStateOf(existing?.valueOff ?: "0") }
     var icon by remember { mutableStateOf(existing?.icon ?: "widgets") }
     var activeColor by remember { mutableStateOf(existing?.colorActive ?: "#00BCD4") }
+    var inactiveColor by remember { mutableStateOf(existing?.colorInactive ?: "#64748B") }
     var minValue by remember { mutableStateOf((existing?.minValue ?: 0f).toString()) }
     var maxValue by remember { mutableStateOf((existing?.maxValue ?: 100f).toString()) }
     var unit by remember { mutableStateOf(existing?.unit.orEmpty()) }
@@ -872,7 +912,7 @@ private fun ComponentEditorDialog(accounts: List<AccountEntity>, topics: List<To
     var scheduleOn by remember { mutableStateOf(runCatching { val n = JSONObject(existing?.payloadOn.orEmpty()).optInt("onMinute", 480); "%02d:%02d".format(n / 60, n % 60) }.getOrDefault("08:00")) }
     var scheduleOff by remember { mutableStateOf(runCatching { val n = JSONObject(existing?.payloadOn.orEmpty()).optInt("offMinute", 1320); "%02d:%02d".format(n / 60, n % 60) }.getOrDefault("22:00")) }
     var scheduleEnabled by remember { mutableStateOf(runCatching { JSONObject(existing?.payloadOn.orEmpty()).optBoolean("enabled", true) }.getOrDefault(true)) }
-    // Palet warna aktif: disimpan pada ComponentEntity.colorActive dan dipakai langsung oleh kartu dashboard.
+    // Warna aktif dan nonaktif disimpan terpisah pada ComponentEntity.
     val colorOptions = listOf(
         "#2563EB", "#06B6D4", "#14B8A6", "#22C55E",
         "#84CC16", "#EAB308", "#F97316", "#EF4444",
@@ -914,39 +954,23 @@ private fun ComponentEditorDialog(accounts: List<AccountEntity>, topics: List<To
                     Text("Ikon", style = MaterialTheme.typography.labelMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) { listOf("widgets", "power", "sensors", "thermostat", "light", "settings", "timer", "devices").forEach { key -> FilterChip(icon == key, { icon = key }, label = { Text(key) }) } }
                     Text("Warna aktif", style = MaterialTheme.typography.labelMedium)
-                    Text("Pilih warna indikator saat komponen aktif", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp)
-                    ) {
-                        colorOptions.forEach { c ->
-                            val swatch = Color(android.graphics.Color.parseColor(c))
-                            val selected = activeColor.equals(c, ignoreCase = true)
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .background(swatch)
-                                    .border(
-                                        width = if (selected) 3.dp else 1.dp,
-                                        color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant,
-                                        shape = CircleShape
-                                    )
-                                    .clickable { activeColor = c },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (selected) Icon(Icons.Default.Check, contentDescription = "Warna dipilih", tint = Color.White, modifier = Modifier.size(19.dp))
-                            }
-                        }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Terpilih", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.width(8.dp))
-                        Box(Modifier.size(13.dp).clip(CircleShape).background(runCatching { Color(android.graphics.Color.parseColor(activeColor)) }.getOrDefault(MaterialTheme.colorScheme.primary)))
-                        Spacer(Modifier.width(6.dp))
-                        Text(activeColor.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                    }
+                    Text("Warna indikator saat perangkat ON", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    ColorPalette(colorOptions, activeColor, { activeColor = it })
+                    OutlinedTextField(
+                        value = activeColor, onValueChange = { candidate ->
+                            val normalized = candidate.trim().uppercase()
+                            if (normalized.matches(Regex("^#[0-9A-F]{0,6}$"))) activeColor = normalized
+                        }, label = { Text("HEX aktif") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("Warna nonaktif", style = MaterialTheme.typography.labelMedium)
+                    Text("Warna indikator saat perangkat OFF", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    ColorPalette(colorOptions, inactiveColor, { inactiveColor = it })
+                    OutlinedTextField(
+                        value = inactiveColor, onValueChange = { candidate ->
+                            val normalized = candidate.trim().uppercase()
+                            if (normalized.matches(Regex("^#[0-9A-F]{0,6}$"))) inactiveColor = normalized
+                        }, label = { Text("HEX nonaktif") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+                    )
                     Text("KOMUNIKASI MQTT", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                     OutlinedTextField(pub, { pub = it.trim(); error = "" }, label = { Text("Publish Topic (opsional untuk sensor)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(sub, { sub = it.trim(); error = "" }, label = { Text("Subscribe Topic (opsional untuk tombol) ") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -1014,6 +1038,8 @@ private fun ComponentEditorDialog(accounts: List<AccountEntity>, topics: List<To
                             topicId.isBlank() -> error = "Pilih Topic Group terlebih dahulu."
                             needsPublish && pub.isBlank() -> error = "Publish Topic wajib diisi untuk jenis komponen ini."
                             needsSubscribe && sub.isBlank() -> error = "Subscribe Topic wajib diisi untuk jenis komponen ini."
+                            !activeColor.matches(Regex("^#[0-9A-Fa-f]{6}$")) -> error = "Warna aktif harus berupa HEX 6 digit, contoh #2563EB."
+                            !inactiveColor.matches(Regex("^#[0-9A-Fa-f]{6}$")) -> error = "Warna nonaktif harus berupa HEX 6 digit, contoh #64748B."
                             minValue.toFloatOrNull() == null || maxValue.toFloatOrNull() == null -> error = "Nilai minimum dan maksimum harus berupa angka."
                             (minValue.toFloatOrNull() ?: 0f) >= (maxValue.toFloatOrNull() ?: 100f) -> error = "Nilai maksimum harus lebih besar dari minimum."
                             else -> {
@@ -1024,7 +1050,7 @@ private fun ComponentEditorDialog(accounts: List<AccountEntity>, topics: List<To
                                 } else onPayload
                                 val finalOff = if (type == "TIMER") JSONObject().put("action", "cancel").put("channel", timerChannel).toString() else if (type == "SCHEDULE") finalOn else offPayload
                                 val finalPath = if (type == "SCHEDULE") "$.channels[${scheduleChannel - 1}]" else if (type == "TIMER") "$.channels[${timerChannel - 1}].remainingMs" else jsonPath.trim()
-                                onSave(ComponentEntity(id, topicId, name.trim(), type, pub.trim(), sub.trim(), finalOn, finalOff, if (finalOn.trim().startsWith("{") || finalOff.trim().startsWith("{")) "JSON" else "RAW_TEXT", finalPath, valueOn, valueOff, minValue.toFloatOrNull() ?: 0f, maxValue.toFloatOrNull() ?: 100f, unit, qos.toIntOrNull()?.coerceIn(0, 2) ?: 0, retained, icon, activeColor), addToDashboard, size)
+                                onSave(ComponentEntity(id, topicId, name.trim(), type, pub.trim(), sub.trim(), finalOn, finalOff, if (finalOn.trim().startsWith("{") || finalOff.trim().startsWith("{")) "JSON" else "RAW_TEXT", finalPath, valueOn, valueOff, minValue.toFloatOrNull() ?: 0f, maxValue.toFloatOrNull() ?: 100f, unit, qos.toIntOrNull()?.coerceIn(0, 2) ?: 0, retained, icon, activeColor, inactiveColor), addToDashboard, size)
                             }
                         }
                     }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Simpan") }

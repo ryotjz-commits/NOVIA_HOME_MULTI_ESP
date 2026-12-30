@@ -1,25 +1,47 @@
 package com.noviahome.multiesp.ui
 
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.noviahome.multiesp.data.local.*
 import com.noviahome.multiesp.data.repository.AppRepository
+import com.noviahome.multiesp.service.MqttForegroundService
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.util.UUID
 import org.json.JSONObject
 
-class AppViewModel(private val repo: AppRepository) : ViewModel() {
+private fun mqttValueMatches(actual: String, expected: String, fallbackOn: Set<String>): Boolean {
+    val a = actual.trim().trim('"').lowercase()
+    val e = expected.trim().trim('"').lowercase()
+    if (a.isBlank()) return false
+    if (a == e) return true
+    val an = a.toDoubleOrNull()
+    val en = e.toDoubleOrNull()
+    if (an != null && en != null) return an == en
+    return a in fallbackOn && (e in fallbackOn || e.isBlank())
+}
+
+class AppViewModel(
+    private val repo: AppRepository,
+    private val appContext: Context,
+    initialThemeMode: String = "System",
+    initialDarkMode: Boolean = false,
+    initialAccent: String = "Cyan"
+) : ViewModel() {
     val topics = repo.topics.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val accounts = repo.accounts.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val dashboard = repo.dashboard.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val components = repo.components.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val logs = repo.logs.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val values = repo.values
-    val darkMode = MutableStateFlow(false)
-    val themeMode = MutableStateFlow("System")
-    val accent = MutableStateFlow("Cyan")
+    val darkMode = MutableStateFlow(initialDarkMode)
+    val themeMode = MutableStateFlow(initialThemeMode)
+    val accent = MutableStateFlow(initialAccent)
     init { viewModelScope.launch { repo.resetStaleConnectionStatuses(); repo.seedIfEmpty() } }
     fun saveAccount(name: String, host: String, port: Int, username: String, password: String, useWebSocket: Boolean = false, useSSL: Boolean = true) = viewModelScope.launch {
         val item = AccountEntity(UUID.randomUUID().toString(), name, host, port, username, password, "n2-${UUID.randomUUID()}", useSSL = useSSL, useWebSocket = useWebSocket)
@@ -27,15 +49,31 @@ class AppViewModel(private val repo: AppRepository) : ViewModel() {
         // Simpan lewat DAO melalui repository helper.
         repo.saveAccount(item)
     }
-    fun connect(account: AccountEntity) = viewModelScope.launch { runCatching { repo.mqtt.connect(account) } }
-    fun disconnect(account: AccountEntity) = viewModelScope.launch { repo.mqtt.disconnect(account.id) }
+    fun connect(account: AccountEntity) = viewModelScope.launch {
+        runCatching {
+            val intent = Intent(appContext, MqttForegroundService::class.java)
+            ContextCompat.startForegroundService(appContext, intent)
+            repo.mqtt.connect(account)
+        }.onFailure {
+            if (repo.mqtt.connectedCount() == 0) appContext.stopService(Intent(appContext, MqttForegroundService::class.java))
+        }
+    }
+    fun disconnect(account: AccountEntity) = viewModelScope.launch {
+        repo.mqtt.disconnect(account.id)
+        if (repo.mqtt.connectedCount() == 0) appContext.stopService(Intent(appContext, MqttForegroundService::class.java))
+    }
     fun toggle(componentId: String) = viewModelScope.launch {
         val component = repo.component(componentId) ?: return@launch
-        val current = values.value[componentId]
-        val on = current == component.valueOn
+        val current = values.value[componentId].orEmpty()
+        // Status MQTT sering datang sebagai 1/0, true/false, ON/OFF atau JSON scalar.
+        // Gunakan satu normalisasi agar tombol tidak mengirim ON berulang ketika sudah aktif.
+        val isOn = mqttValueMatches(current, component.valueOn, fallbackOn = setOf("1", "true", "on", "yes", "aktif"))
         val accountId = repo.accountIdForComponent(componentId) ?: return@launch
-        val payload = if (on) component.payloadOff else component.payloadOn
-        runCatching { repo.mqtt.publish(accountId, component, payload); repo.logOutbound(accountId, component.publishTopic, payload) }
+        val payload = if (isOn) component.payloadOff else component.payloadOn
+        runCatching {
+            repo.mqtt.publish(accountId, component, payload)
+            repo.logOutbound(accountId, component.publishTopic, payload)
+        }
     }
     fun addPanel(componentId: String) = viewModelScope.launch { repo.addPanel(componentId) }
     fun loadComponent(id: String, onLoaded: (ComponentEntity?) -> Unit) = viewModelScope.launch { onLoaded(repo.component(id)) }
@@ -57,7 +95,10 @@ class AppViewModel(private val repo: AppRepository) : ViewModel() {
     fun deleteTopic(topic: TopicGroupEntity, onResult: (Result<Unit>) -> Unit = {}) = viewModelScope.launch { onResult(runCatching { repo.deleteTopic(topic) }) }
     fun resetDashboard() = viewModelScope.launch { repo.resetDashboard() }
     fun resetLogs() = viewModelScope.launch { repo.resetLogs() }
-    fun resetAllLocalData() = viewModelScope.launch { repo.resetAllLocalData() }
+    fun resetAllLocalData() = viewModelScope.launch {
+        repo.resetAllLocalData()
+        appContext.stopService(Intent(appContext, MqttForegroundService::class.java))
+    }
     fun publishValue(componentId: String, payload: String) = viewModelScope.launch {
         val component = repo.component(componentId) ?: return@launch
         val accountId = repo.accountIdForComponent(componentId) ?: return@launch
@@ -107,7 +148,11 @@ class AppViewModel(private val repo: AppRepository) : ViewModel() {
     }
     fun clearLogs() = viewModelScope.launch { repo.clearLogs() }
     fun exportJson(onReady: (String) -> Unit) = viewModelScope.launch { runCatching { repo.exportJson() }.onSuccess(onReady) }
-    fun importJson(json: String, onResult: (Result<Unit>) -> Unit) = viewModelScope.launch { onResult(runCatching { repo.importJson(json) }) }
+    fun importJson(json: String, onResult: (Result<Unit>) -> Unit) = viewModelScope.launch {
+        val result = runCatching { repo.importJson(json) }
+        if (result.isSuccess) appContext.stopService(Intent(appContext, MqttForegroundService::class.java))
+        onResult(result)
+    }
     fun resizePanel(panel: PanelWithComponent, size: String) = viewModelScope.launch { repo.updatePanel(panel.id, panel.sortOrder, size) }
     fun movePanel(panel: PanelWithComponent, delta: Int) = viewModelScope.launch { repo.movePanel(panel.id, delta) }
     fun saveComponent(component: ComponentEntity, addToDashboard: Boolean, tileSize: String = "1x1") = viewModelScope.launch {
@@ -129,8 +174,15 @@ class AppViewModel(private val repo: AppRepository) : ViewModel() {
         }
     }
     companion object {
-        fun factory(repo: AppRepository) = object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST") override fun <T : ViewModel> create(modelClass: Class<T>): T = AppViewModel(repo) as T
+        fun factory(
+            repo: AppRepository,
+            context: Context,
+            themeMode: String = "System",
+            darkMode: Boolean = false,
+            accent: String = "Cyan"
+        ) = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST") override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                AppViewModel(repo, context.applicationContext, themeMode, darkMode, accent) as T
         }
     }
 }
