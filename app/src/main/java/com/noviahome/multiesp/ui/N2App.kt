@@ -156,7 +156,17 @@ private fun LazyVerticalGridCompat(panels: List<PanelWithComponent>, values: Map
                             if (numeric != null && panel.maxValue > panel.minValue) LinearProgressIndicator(progress = { ((numeric-panel.minValue)/(panel.maxValue-panel.minValue)).coerceIn(0f,1f) }, modifier = Modifier.fillMaxWidth(), color = activeColor)
                         }
                         "TEXT_DISPLAY", "TEXT" -> Text(value.ifBlank { "Menunggu data MQTT…" }, style = MaterialTheme.typography.bodyLarge, maxLines = 4)
-                        "TIMER" -> Column { Text(value.ifBlank { "Belum ada status timer" }, style = MaterialTheme.typography.titleMedium); OutlinedButton(onClick = { vm.publishValue(panel.componentId, panel.payloadOn) }) { Text("Kirim aksi timer") } }
+                        "TIMER" -> Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Text(value.ifBlank { "Status timer menunggu data MQTT" }, style = MaterialTheme.typography.titleMedium)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Button(onClick = { vm.publishTimerAction(panel.componentId, "start") }, modifier = Modifier.weight(1f)) { Text("Mulai") }
+                                OutlinedButton(onClick = { vm.publishTimerAction(panel.componentId, "pause") }, modifier = Modifier.weight(1f)) { Text("Jeda") }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedButton(onClick = { vm.publishTimerAction(panel.componentId, "resume") }, modifier = Modifier.weight(1f)) { Text("Lanjut") }
+                                OutlinedButton(onClick = { vm.publishTimerAction(panel.componentId, "cancel") }, modifier = Modifier.weight(1f)) { Text("Batal") }
+                            }
+                        }
                         "COLOR_PICKER", "RGB" -> Text(value.ifBlank { "Menunggu data warna" }, style = MaterialTheme.typography.titleMedium, color = activeColor)
                         "ROOM", "FLOOR", "GROUP" -> Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.MeetingRoom, null, tint = activeColor); Spacer(Modifier.width(8.dp)); Text(value.ifBlank { "Area / grup" }) }
                         else -> Text(value.ifBlank { "Menunggu data MQTT…" }, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -381,7 +391,7 @@ private fun ComponentEditorDialog(accounts: List<AccountEntity>, topics: List<To
                     OutlinedTextField(pub, { pub = it.trim(); error = "" }, label = { Text("Publish Topic (opsional untuk sensor)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(sub, { sub = it.trim(); error = "" }, label = { Text("Subscribe Topic (opsional untuk tombol) ") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     if (needsPublish) {
-                        Text("Payload dikirim persis seperti teks di bawah. Sesuaikan dengan format command firmware.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(if (type == "TIMER") "Untuk timer firmware N2: gunakan topic novia/{deviceId}/cmd/timer. Payload ON wajib JSON action start dengan channel, durationMs, dan target. Tombol Jeda/Lanjut/Batal mengubah action secara otomatis." else "Payload dikirim persis seperti teks di bawah. Sesuaikan dengan format command firmware.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         OutlinedTextField(onPayload, { onPayload = it }, label = { Text("Payload aksi / ON") }, minLines = 2, modifier = Modifier.fillMaxWidth())
                         if (type in listOf("SWITCH", "RELAY", "TIMER")) OutlinedTextField(offPayload, { offPayload = it }, label = { Text("Payload OFF / aksi kedua") }, minLines = 2, modifier = Modifier.fillMaxWidth())
                     }

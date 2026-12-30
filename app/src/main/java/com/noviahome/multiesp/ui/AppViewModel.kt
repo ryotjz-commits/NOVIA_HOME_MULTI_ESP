@@ -8,6 +8,7 @@ import com.noviahome.multiesp.data.repository.AppRepository
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.util.UUID
+import org.json.JSONObject
 
 class AppViewModel(private val repo: AppRepository) : ViewModel() {
     val topics = repo.topics.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -56,6 +57,28 @@ class AppViewModel(private val repo: AppRepository) : ViewModel() {
         val component = repo.component(componentId) ?: return@launch
         val accountId = repo.accountIdForComponent(componentId) ?: return@launch
         runCatching { repo.mqtt.publish(accountId, component, payload); repo.logOutbound(accountId, component.publishTopic, payload) }
+    }
+    /** Sends the firmware timer command while preserving the channel and duration configured in payloadOn. */
+    fun publishTimerAction(componentId: String, action: String) = viewModelScope.launch {
+        val component = repo.component(componentId) ?: return@launch
+        val accountId = repo.accountIdForComponent(componentId) ?: return@launch
+        runCatching {
+            require(action in setOf("start", "pause", "resume", "cancel")) { "Aksi timer tidak dikenal" }
+            val source = if (action == "cancel" && component.payloadOff.isNotBlank()) component.payloadOff else component.payloadOn
+            val command = JSONObject(source)
+            require(command.optInt("channel", 0) in 1..4) { "Payload timer harus memiliki channel 1–4" }
+            if (action == "start") {
+                require(command.optLong("durationMs", 0L) in 1L..604800000L) { "durationMs harus 1 sampai 604800000" }
+                require(command.has("target")) { "Payload start harus memiliki target 0 atau 1" }
+                val target = command.optInt("target", -1)
+                require(target == 0 || target == 1 || command.opt("target") is Boolean) { "target harus 0/1 atau boolean" }
+            }
+            command.put("action", action)
+            command.put("requestId", "app-${UUID.randomUUID()}")
+            val payload = command.toString()
+            repo.mqtt.publish(accountId, component, payload)
+            repo.logOutbound(accountId, component.publishTopic, payload)
+        }.onFailure { /* MQTT error is reflected by connection/log state; do not crash UI. */ }
     }
     fun clearLogs() = viewModelScope.launch { repo.clearLogs() }
     fun exportJson(onReady: (String) -> Unit) = viewModelScope.launch { runCatching { repo.exportJson() }.onSuccess(onReady) }
