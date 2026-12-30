@@ -1,9 +1,9 @@
 package com.noviahome.multiesp.ui
 
 import androidx.compose.foundation.*
-import androidx.compose.ui.platform.LocalContext
 import android.app.TimePickerDialog
 import org.json.JSONObject
+import androidx.compose.ui.platform.LocalContext
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -37,10 +37,12 @@ fun N2App(vm: AppViewModel) {
     Scaffold(
         bottomBar = {
             NavigationBar {
-                listOf("Dashboard", "Akun", "Log", "Pengaturan").forEachIndexed { index, label ->
-                    val selected = nav.currentBackStackEntryAsState().value?.destination?.route == listOf("dashboard", "accounts", "logs", "settings")[index]
-                    NavigationBarItem(selected, { nav.navigate(listOf("dashboard", "accounts", "logs", "settings")[index]) { launchSingleTop = true } },
-                        icon = { Icon(listOf(Icons.Default.Dashboard, Icons.Default.Cloud, Icons.Default.Terminal, Icons.Default.Settings)[index], null) }, label = { Text(label) })
+                listOf("Dashboard", "Monitoring", "Akun", "Log", "Pengaturan").forEachIndexed { index, label ->
+                    val routes = listOf("dashboard", "monitoring", "accounts", "logs", "settings")
+                    val icons = listOf(Icons.Default.Dashboard, Icons.Default.MonitorHeart, Icons.Default.Cloud, Icons.Default.Terminal, Icons.Default.Settings)
+                    val selected = nav.currentBackStackEntryAsState().value?.destination?.route == routes[index]
+                    NavigationBarItem(selected, { nav.navigate(routes[index]) { launchSingleTop = true } },
+                        icon = { Icon(icons[index], null) }, label = { Text(label) })
                 }
             }
         },
@@ -52,6 +54,7 @@ fun N2App(vm: AppViewModel) {
             composable("dashboard") {
                 DashboardScreen(accounts, panels, values, vm, onAdd = { showEditor = true }, onEdit = { id -> vm.loadComponent(id) { selectedComponent = it; if (it != null) showEditor = true } })
             }
+            composable("monitoring") { MonitoringScreen(vm.components.collectAsState().value, values) }
             composable("accounts") { AccountsScreen(accounts, vm.topics.collectAsState().value, vm) }
             composable("logs") { LogsScreen(logs, vm) }
             composable("settings") { SettingsScreen(vm) }
@@ -158,13 +161,6 @@ private fun LazyVerticalGridCompat(panels: List<PanelWithComponent>, values: Map
                             if (numeric != null && panel.maxValue > panel.minValue) LinearProgressIndicator(progress = { ((numeric-panel.minValue)/(panel.maxValue-panel.minValue)).coerceIn(0f,1f) }, modifier = Modifier.fillMaxWidth(), color = activeColor)
                         }
                         "TEXT_DISPLAY", "TEXT" -> Text(value.ifBlank { "Menunggu data MQTT…" }, style = MaterialTheme.typography.bodyLarge, maxLines = 4)
-                        "SCHEDULE" -> Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            Text(value.ifBlank { "Jadwal harian · menunggu status" }, style = MaterialTheme.typography.bodyMedium)
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Aktifkan jadwal", modifier = Modifier.weight(1f))
-                                Switch(checked = active, onCheckedChange = { vm.publishScheduleAction(panel.componentId, it) })
-                            }
-                        }
                         "TIMER" -> Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                             Text(value.ifBlank { "Status timer menunggu data MQTT" }, style = MaterialTheme.typography.titleMedium)
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -176,11 +172,20 @@ private fun LazyVerticalGridCompat(panels: List<PanelWithComponent>, values: Map
                                 OutlinedButton(onClick = { vm.publishTimerAction(panel.componentId, "cancel") }, modifier = Modifier.weight(1f)) { Text("Batal") }
                             }
                         }
+                        "SCHEDULE" -> {
+                            val schedule = remember(value) { runCatching { JSONObject(value) }.getOrNull() }
+                            val enabled = schedule?.optBoolean("scheduleEnabled", false) ?: false
+                            val on = schedule?.optInt("scheduleOn", -1) ?: -1
+                            val off = schedule?.optInt("scheduleOff", -1) ?: -1
+                            val window = schedule?.optBoolean("windowActive", false) ?: false
+                            Text(if (schedule == null) "Menunggu sinkronisasi jadwal ESP32" else "${if (enabled) "Jadwal aktif" else "Jadwal nonaktif"} · ${if (window) "Periode ON" else "Di luar periode ON"}", style = MaterialTheme.typography.titleSmall)
+                            if (schedule != null) Text("ON ${if (on >= 0) "%02d:%02d".format(on/60,on%60) else "—"}  ·  OFF ${if (off >= 0) "%02d:%02d".format(off/60,off%60) else "—"}", style = MaterialTheme.typography.bodyMedium)
+                        }
                         "COLOR_PICKER", "RGB" -> Text(value.ifBlank { "Menunggu data warna" }, style = MaterialTheme.typography.titleMedium, color = activeColor)
                         "ROOM", "FLOOR", "GROUP" -> Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.MeetingRoom, null, tint = activeColor); Spacer(Modifier.width(8.dp)); Text(value.ifBlank { "Area / grup" }) }
                         else -> Text(value.ifBlank { "Menunggu data MQTT…" }, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    if (panel.showValue && panel.componentType !in listOf("SLIDER", "DIMMER", "GAUGE", "SENSOR", "TEXT_DISPLAY", "TEXT", "TIMER", "SCHEDULE", "COLOR_PICKER", "RGB")) {
+                    if (panel.showValue && panel.componentType !in listOf("SLIDER", "DIMMER", "GAUGE", "SENSOR", "TEXT_DISPLAY", "TEXT", "TIMER", "COLOR_PICKER", "RGB")) {
                         Text("Nilai: ${value.ifBlank { "—" }}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                     }
                 }
@@ -195,7 +200,7 @@ private fun componentIcon(key: String) = when (key.lowercase()) {
     "light", "lightbulb" -> Icons.Default.Lightbulb
     "sensors", "sensor" -> Icons.Default.Sensors
     "settings" -> Icons.Default.Settings
-    "timer", "schedule" -> Icons.Default.Timer
+    "timer" -> Icons.Default.Timer
     "widgets", "devices" -> Icons.Default.Widgets
     else -> Icons.Default.Widgets
 }
@@ -296,6 +301,54 @@ private fun AccountsScreen(accounts: List<AccountEntity>, topics: List<TopicGrou
 }
 
 @Composable
+private fun MonitoringScreen(components: List<ComponentEntity>, values: Map<String, String>) {
+    Column(Modifier.fillMaxSize().padding(20.dp)) {
+        Text("Monitoring Komponen", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text("Status realtime berdasarkan pesan MQTT yang diterima dari perangkat.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(12.dp))
+        if (components.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Belum ada komponen untuk dipantau.") }
+        } else LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            items(components) { component ->
+                val raw = values[component.id].orEmpty()
+                val schedule = component.type.equals("SCHEDULE", true)
+                val detail = when {
+                    raw.isBlank() -> "Menunggu data MQTT"
+                    schedule && raw.startsWith("{") -> runCatching {
+                        val obj = JSONObject(raw); val enabled = obj.optBoolean("scheduleEnabled", false)
+                        val on = obj.optInt("scheduleOn", -1); val off = obj.optInt("scheduleOff", -1)
+                        val window = obj.optBoolean("windowActive", false)
+                        "Jadwal ${if (enabled) "aktif" else "nonaktif"} · ON ${if (on >= 0) "%02d:%02d".format(on/60,on%60) else "—"} · OFF ${if (off >= 0) "%02d:%02d".format(off/60,off%60) else "—"} · ${if (window) "Dalam jendela ON" else "Di luar jendela ON"}"
+                    }.getOrDefault(raw)
+                    component.type.equals("TIMER", true) -> {
+                        val remaining = raw.toLongOrNull()
+                        if (remaining != null) if (remaining > 0) "Timer aktif · sisa ${remaining / 1000}s" else "Timer tidak aktif" else raw
+                    }
+                    component.type.equals("RELAY", true) || component.type.equals("SWITCH", true) -> when (raw) {
+                        component.valueOn -> "Relay AKTIF"
+                        component.valueOff -> "Relay NONAKTIF"
+                        else -> "Status: $raw"
+                    }
+                    else -> raw
+                }
+                Card(shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(when (component.type.uppercase()) { "TIMER" -> Icons.Default.Timer; "SCHEDULE" -> Icons.Default.Schedule; "RELAY", "SWITCH" -> Icons.Default.Power; else -> Icons.Default.Sensors }, null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(component.name, fontWeight = FontWeight.SemiBold)
+                            Text(component.type.replace('_',' '), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(detail, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Text(if (raw.isBlank()) "MENUNGGU" else "DATA MASUK", style = MaterialTheme.typography.labelSmall, color = if (raw.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else Color(0xFF16865B))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun LogsScreen(logs: List<MqttLogEntity>, vm: AppViewModel) {
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) { Text("Log MQTT", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)); TextButton(onClick = vm::clearLogs) { Text("Clear") } }
@@ -358,18 +411,10 @@ private fun ComponentEditorDialog(accounts: List<AccountEntity>, topics: List<To
     var topicMenu by remember { mutableStateOf(false) }
     var typeMenu by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
-    val initialCommand = remember(existing?.id) { runCatching { JSONObject(existing?.payloadOn.orEmpty()) }.getOrNull() }
-    var channel by remember { mutableIntStateOf(initialCommand?.optInt("channel", 1)?.coerceIn(1, 4) ?: 1) }
-    var timerMinutes by remember { mutableStateOf(((initialCommand?.optLong("durationMs", 60000L) ?: 60000L) / 60000L).toString()) }
-    var timerSeconds by remember { mutableStateOf((((initialCommand?.optLong("durationMs", 60000L) ?: 60000L) / 1000L) % 60L).toString()) }
-    var timerTargetOn by remember { mutableStateOf(run {
-        val target = initialCommand?.opt("target")
-        target == null || target == JSONObject.NULL || target == true || target.toString() == "1"
-    }) }
-    var scheduleEnabled by remember { mutableStateOf(runCatching { JSONObject(existing?.payloadOn.orEmpty()).optBoolean("enabled", true) }.getOrDefault(true)) }
+    var scheduleChannel by remember { mutableIntStateOf(runCatching { JSONObject(existing?.payloadOn.orEmpty()).optInt("channel", 1).coerceIn(1, 4) }.getOrDefault(1)) }
     var scheduleOn by remember { mutableStateOf(runCatching { val n = JSONObject(existing?.payloadOn.orEmpty()).optInt("onMinute", 480); "%02d:%02d".format(n / 60, n % 60) }.getOrDefault("08:00")) }
     var scheduleOff by remember { mutableStateOf(runCatching { val n = JSONObject(existing?.payloadOn.orEmpty()).optInt("offMinute", 1320); "%02d:%02d".format(n / 60, n % 60) }.getOrDefault("22:00")) }
-    val context = LocalContext.current
+    var scheduleEnabled by remember { mutableStateOf(runCatching { JSONObject(existing?.payloadOn.orEmpty()).optBoolean("enabled", true) }.getOrDefault(true)) }
     val colorOptions = listOf("#00BCD4", "#A3E635", "#E879F9", "#FB923C", "#A78BFA")
     val needsPublish = type in listOf("SWITCH", "RELAY", "BUTTON", "SLIDER", "DIMMER", "COLOR_PICKER", "RGB", "TIMER", "SCHEDULE")
     val needsSubscribe = type !in listOf("ROOM", "FLOOR", "GROUP")
@@ -388,7 +433,7 @@ private fun ComponentEditorDialog(accounts: List<AccountEntity>, topics: List<To
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = runCatching { Color(android.graphics.Color.parseColor(activeColor)) }.getOrDefault(MaterialTheme.colorScheme.primary).copy(alpha = .12f))) {
                         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(when (type) { "SLIDER", "DIMMER" -> Icons.Default.Tune; "GAUGE", "SENSOR" -> Icons.Default.Speed; "TIMER", "SCHEDULE" -> Icons.Default.Timer; "ROOM", "FLOOR", "GROUP" -> Icons.Default.MeetingRoom; "BUTTON" -> Icons.Default.TouchApp; else -> Icons.Default.Widgets }, null, Modifier.size(34.dp), tint = runCatching { Color(android.graphics.Color.parseColor(activeColor)) }.getOrDefault(MaterialTheme.colorScheme.primary))
+                            Icon(when (type) { "SLIDER", "DIMMER" -> Icons.Default.Tune; "GAUGE", "SENSOR" -> Icons.Default.Speed; "TIMER" -> Icons.Default.Timer; "ROOM", "FLOOR", "GROUP" -> Icons.Default.MeetingRoom; "BUTTON" -> Icons.Default.TouchApp; else -> Icons.Default.Widgets }, null, Modifier.size(34.dp), tint = runCatching { Color(android.graphics.Color.parseColor(activeColor)) }.getOrDefault(MaterialTheme.colorScheme.primary))
                             Spacer(Modifier.width(12.dp))
                             Column { Text(name.ifBlank { "Preview komponen" }, fontWeight = FontWeight.SemiBold); Text("${type.replace('_',' ')} · $size", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         }
@@ -411,30 +456,29 @@ private fun ComponentEditorDialog(accounts: List<AccountEntity>, topics: List<To
                     Text("KOMUNIKASI MQTT", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                     OutlinedTextField(pub, { pub = it.trim(); error = "" }, label = { Text("Publish Topic (opsional untuk sensor)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(sub, { sub = it.trim(); error = "" }, label = { Text("Subscribe Topic (opsional untuk tombol) ") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    if (needsPublish && type == "TIMER") {
-                        Text("Gunakan topic novia/{deviceId}/cmd/timer. Durasi 1 detik sampai 7 hari.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (needsPublish && type == "SCHEDULE") {
+                        val context = LocalContext.current
+                        Text("Jadwal harian dikelola ESP32. Saat disimpan, konfigurasi langsung dikirim ke firmware; perubahan dari ESP32 akan disinkronkan kembali melalui state/automation.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Channel", modifier = Modifier.weight(1f))
-                            (1..4).forEach { n -> FilterChip(channel == n, { channel = n }, label = { Text("$n") }) }
+                            (1..4).forEach { ch -> FilterChip(selected = scheduleChannel == ch, onClick = { scheduleChannel = ch; jsonPath = "$.channels[${ch - 1}]" }, label = { Text(ch.toString()) }) }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(timerMinutes, { timerMinutes = it.filter(Char::isDigit).take(5) }, label = { Text("Menit") }, modifier = Modifier.weight(1f), singleLine = true)
-                            OutlinedTextField(timerSeconds, { timerSeconds = it.filter(Char::isDigit).take(2) }, label = { Text("Detik") }, modifier = Modifier.weight(1f), singleLine = true)
+                        fun showScheduleTime(current: String, update: (String) -> Unit) {
+                            val parts = current.split(":"); val h = parts.getOrNull(0)?.toIntOrNull() ?: 8; val m = parts.getOrNull(1)?.toIntOrNull() ?: 0
+                            TimePickerDialog(context, { _, hour, minute -> update("%02d:%02d".format(hour, minute)) }, h, m, true).show()
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) { Text("Target setelah timer", modifier = Modifier.weight(1f)); FilterChip(timerTargetOn, { timerTargetOn = true }, label = { Text("ON") }); FilterChip(!timerTargetOn, { timerTargetOn = false }, label = { Text("OFF") }) }
-                    } else if (needsPublish && type == "SCHEDULE") {
-                        Text("Gunakan topic novia/{deviceId}/cmd/schedule. Jadwal berulang setiap hari, memakai waktu NTP lokal, dan mendukung rentang melewati tengah malam.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Row(verticalAlignment = Alignment.CenterVertically) { Text("Channel", modifier = Modifier.weight(1f)); (1..4).forEach { n -> FilterChip(channel == n, { channel = n }, label = { Text("$n") }) } }
-                        OutlinedButton(onClick = { val parts = scheduleOn.split(":"); TimePickerDialog(context, { _, h, m -> scheduleOn = "%02d:%02d".format(h, m) }, parts[0].toIntOrNull() ?: 8, parts[1].toIntOrNull() ?: 0, true).show() }, modifier = Modifier.fillMaxWidth()) { Text("Waktu ON  $scheduleOn") }
-                        OutlinedButton(onClick = { val parts = scheduleOff.split(":"); TimePickerDialog(context, { _, h, m -> scheduleOff = "%02d:%02d".format(h, m) }, parts[0].toIntOrNull() ?: 22, parts[1].toIntOrNull() ?: 0, true).show() }, modifier = Modifier.fillMaxWidth()) { Text("Waktu OFF  $scheduleOff") }
+                        OutlinedButton(onClick = { showScheduleTime(scheduleOn) { scheduleOn = it } }, modifier = Modifier.fillMaxWidth()) { Text("Waktu ON  $scheduleOn") }
+                        OutlinedButton(onClick = { showScheduleTime(scheduleOff) { scheduleOff = it } }, modifier = Modifier.fillMaxWidth()) { Text("Waktu OFF  $scheduleOff") }
                         Row(verticalAlignment = Alignment.CenterVertically) { Text("Jadwal aktif", modifier = Modifier.weight(1f)); Switch(scheduleEnabled, { scheduleEnabled = it }) }
+                        Text("Topic perintah: novia/{deviceId}/cmd/schedule · Status: novia/{deviceId}/state/automation", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else if (needsPublish) {
-                        Text("Payload dikirim persis seperti teks di bawah. Sesuaikan dengan format command firmware.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(if (type == "TIMER") "Untuk timer firmware N2: gunakan topic novia/{deviceId}/cmd/timer. Payload ON wajib JSON action start dengan channel, durationMs, dan target. Tombol Jeda/Lanjut/Batal mengubah action secara otomatis." else "Payload dikirim persis seperti teks di bawah. Sesuaikan dengan format command firmware.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         OutlinedTextField(onPayload, { onPayload = it }, label = { Text("Payload aksi / ON") }, minLines = 2, modifier = Modifier.fillMaxWidth())
-                        if (type in listOf("SWITCH", "RELAY")) OutlinedTextField(offPayload, { offPayload = it }, label = { Text("Payload OFF / aksi kedua") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                        if (type in listOf("SWITCH", "RELAY", "TIMER")) OutlinedTextField(offPayload, { offPayload = it }, label = { Text("Payload OFF / aksi kedua") }, minLines = 2, modifier = Modifier.fillMaxWidth())
                     }
                     if (needsSubscribe) {
-                        OutlinedTextField(jsonPath, { jsonPath = it }, label = { Text("JSONPath nilai, contoh $.ch1") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        val displayPath = if (type == "SCHEDULE") "$.channels[${scheduleChannel - 1}]" else jsonPath
+                        OutlinedTextField(displayPath, { jsonPath = it }, label = { Text(if (type == "SCHEDULE") "JSONPath status channel (otomatis)" else "JSONPath nilai, contoh $.ch1") }, singleLine = true, modifier = Modifier.fillMaxWidth(), readOnly = type == "SCHEDULE")
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(valueOn, { valueOn = it }, label = { Text("Nilai ON") }, modifier = Modifier.weight(1f))
                             OutlinedTextField(valueOff, { valueOff = it }, label = { Text("Nilai OFF") }, modifier = Modifier.weight(1f))
@@ -469,20 +513,17 @@ private fun ComponentEditorDialog(accounts: List<AccountEntity>, topics: List<To
                             topicId.isBlank() -> error = "Pilih Topic Group terlebih dahulu."
                             needsPublish && pub.isBlank() -> error = "Publish Topic wajib diisi untuk jenis komponen ini."
                             needsSubscribe && sub.isBlank() -> error = "Subscribe Topic wajib diisi untuk jenis komponen ini."
-                            type == "TIMER" && ((timerMinutes.toLongOrNull() ?: -1L) < 0L || (timerSeconds.toLongOrNull() ?: -1L) !in 0L..59L || ((timerMinutes.toLongOrNull() ?: 0L) * 60L + (timerSeconds.toLongOrNull() ?: 0L)) !in 1L..604800L) -> error = "Durasi timer harus 1 detik sampai 7 hari."
-                            type == "SCHEDULE" && (scheduleOn.toMinuteOfDay() == null || scheduleOff.toMinuteOfDay() == null) -> error = "Waktu jadwal tidak valid."
                             minValue.toFloatOrNull() == null || maxValue.toFloatOrNull() == null -> error = "Nilai minimum dan maksimum harus berupa angka."
                             (minValue.toFloatOrNull() ?: 0f) >= (maxValue.toFloatOrNull() ?: 100f) -> error = "Nilai maksimum harus lebih besar dari minimum."
                             else -> {
                                 val id = existing?.id ?: UUID.randomUUID().toString()
-                                val finalOn = when (type) {
-                                    "TIMER" -> JSONObject().put("channel", channel).put("action", "start").put("durationMs", ((timerMinutes.toLongOrNull() ?: 0L) * 60L + (timerSeconds.toLongOrNull() ?: 0L)) * 1000L).put("target", if (timerTargetOn) 1 else 0).toString()
-                                    "SCHEDULE" -> JSONObject().put("channel", channel).put("enabled", scheduleEnabled).put("onMinute", scheduleOn.toMinuteOfDay()).put("offMinute", scheduleOff.toMinuteOfDay()).toString()
-                                    else -> onPayload
-                                }
-                                val finalOff = if (type == "TIMER") JSONObject().put("channel", channel).put("action", "cancel").toString() else if (type == "SCHEDULE") JSONObject().put("channel", channel).put("enabled", false).put("onMinute", scheduleOn.toMinuteOfDay()).put("offMinute", scheduleOff.toMinuteOfDay()).toString() else offPayload
-                                val finalPath = when (type) { "TIMER" -> "\$.channels[${channel - 1}].remainingMs"; "SCHEDULE" -> "\$.channels[${channel - 1}].scheduleEnabled"; else -> jsonPath.trim() }
-                                onSave(ComponentEntity(id, topicId, name.trim(), type, pub.trim(), sub.trim(), finalOn, finalOff, if (type in listOf("TIMER", "SCHEDULE") || finalOn.trim().startsWith("{") || finalOff.trim().startsWith("{")) "JSON" else "RAW_TEXT", finalPath, valueOn, valueOff, minValue.toFloatOrNull() ?: 0f, maxValue.toFloatOrNull() ?: 100f, unit, qos.toIntOrNull()?.coerceIn(0, 2) ?: 0, retained, icon, activeColor), addToDashboard, size)
+                                val finalOn = if (type == "SCHEDULE") {
+                                    fun minuteOfDay(v: String): Int { val p = v.split(":"); return (p[0].toInt() * 60 + p[1].toInt()).coerceIn(0, 1439) }
+                                    JSONObject().put("channel", scheduleChannel).put("enabled", scheduleEnabled).put("onMinute", minuteOfDay(scheduleOn)).put("offMinute", minuteOfDay(scheduleOff)).toString()
+                                } else onPayload
+                                val finalOff = if (type == "SCHEDULE") finalOn else offPayload
+                                val finalPath = if (type == "SCHEDULE") "$.channels[${scheduleChannel - 1}]" else jsonPath.trim()
+                                onSave(ComponentEntity(id, topicId, name.trim(), type, pub.trim(), sub.trim(), finalOn, finalOff, if (finalOn.trim().startsWith("{") || finalOff.trim().startsWith("{")) "JSON" else "RAW_TEXT", finalPath, valueOn, valueOff, minValue.toFloatOrNull() ?: 0f, maxValue.toFloatOrNull() ?: 100f, unit, qos.toIntOrNull()?.coerceIn(0, 2) ?: 0, retained, icon, activeColor), addToDashboard, size)
                             }
                         }
                     }, modifier = Modifier.weight(1f)) { Text("Simpan komponen") }
@@ -492,11 +533,3 @@ private fun ComponentEditorDialog(accounts: List<AccountEntity>, topics: List<To
     }
 }
 
-
-private fun String.toMinuteOfDay(): Int? {
-    val parts = split(":")
-    if (parts.size != 2) return null
-    val h = parts[0].toIntOrNull() ?: return null
-    val m = parts[1].toIntOrNull() ?: return null
-    return if (h in 0..23 && m in 0..59) h * 60 + m else null
-}

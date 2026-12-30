@@ -14,6 +14,7 @@ class AppViewModel(private val repo: AppRepository) : ViewModel() {
     val topics = repo.topics.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val accounts = repo.accounts.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val dashboard = repo.dashboard.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val components = repo.components.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val logs = repo.logs.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val values = repo.values
     val darkMode = MutableStateFlow(false)
@@ -80,18 +81,6 @@ class AppViewModel(private val repo: AppRepository) : ViewModel() {
             repo.logOutbound(accountId, component.publishTopic, payload)
         }.onFailure { /* MQTT error is reflected by connection/log state; do not crash UI. */ }
     }
-    fun publishScheduleAction(componentId: String, enabled: Boolean) = viewModelScope.launch {
-        val component = repo.component(componentId) ?: return@launch
-        val accountId = repo.accountIdForComponent(componentId) ?: return@launch
-        runCatching {
-            val command = JSONObject(component.payloadOn)
-            command.put("enabled", enabled)
-            command.put("requestId", "app-${UUID.randomUUID()}")
-            val payload = command.toString()
-            repo.mqtt.publish(accountId, component, payload)
-            repo.logOutbound(accountId, component.publishTopic, payload)
-        }
-    }
     fun clearLogs() = viewModelScope.launch { repo.clearLogs() }
     fun exportJson(onReady: (String) -> Unit) = viewModelScope.launch { runCatching { repo.exportJson() }.onSuccess(onReady) }
     fun importJson(json: String, onResult: (Result<Unit>) -> Unit) = viewModelScope.launch { onResult(runCatching { repo.importJson(json) }) }
@@ -102,7 +91,18 @@ class AppViewModel(private val repo: AppRepository) : ViewModel() {
         repo.saveComponent(component)
         if (addToDashboard) repo.addPanel(component.id, tileSize)
         previousAccountId?.let { repo.mqtt.refreshSubscriptions(it) }
-        repo.accountIdForComponent(component.id)?.let { repo.mqtt.refreshSubscriptions(it) }
+        val accountId = repo.accountIdForComponent(component.id)
+        accountId?.let { repo.mqtt.refreshSubscriptions(it) }
+        // Schedule is applied to the ESP immediately after saving its component configuration.
+        if (component.type.equals("SCHEDULE", ignoreCase = true) && accountId != null) {
+            runCatching {
+                val command = JSONObject(component.payloadOn)
+                command.put("requestId", "schedule-${UUID.randomUUID()}")
+                val payload = command.toString()
+                repo.mqtt.publish(accountId, component, payload)
+                repo.logOutbound(accountId, component.publishTopic, payload)
+            }
+        }
     }
     companion object {
         fun factory(repo: AppRepository) = object : ViewModelProvider.Factory {

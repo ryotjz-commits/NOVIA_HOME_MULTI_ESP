@@ -3,6 +3,7 @@ package com.noviahome.multiesp.data.repository
 import com.noviahome.multiesp.data.local.*
 import com.noviahome.multiesp.mqtt.MqttManager
 import com.google.gson.JsonParser
+import org.json.JSONObject
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.util.UUID
@@ -13,6 +14,7 @@ class AppRepository(private val dao: AppDao, val mqtt: MqttManager) {
     val accounts = dao.accounts()
     val topics = dao.allTopics()
     val dashboard = dao.dashboard()
+    val components = dao.allComponentsFlow()
     val logs = dao.logs()
     private val _values = MutableStateFlow<Map<String, String>>(emptyMap())
     val values = _values.asStateFlow()
@@ -25,6 +27,22 @@ class AppRepository(private val dao: AppDao, val mqtt: MqttManager) {
                 dao.componentsForAccount(message.accountId).filter { topicMatches(it.subscribeTopic, message.topic) }.forEach { component ->
                     val value = extractValue(message.payload, component.jsonPath)
                     _values.update { it + (component.id to value) }
+                    // ESP32 is the source of truth for SCHEDULE. Persist its reported
+                    // channel settings locally so reopening the editor mirrors firmware.
+                    if (component.type.equals("SCHEDULE", ignoreCase = true) && value.startsWith("{")) {
+                        runCatching {
+                            val status = JSONObject(value)
+                            val channel = status.optInt("channel", 0)
+                            val on = status.optInt("scheduleOn", -1)
+                            val off = status.optInt("scheduleOff", -1)
+                            if (channel in 1..4 && on in 0..1439 && off in 0..1439 && status.has("scheduleEnabled")) {
+                                val config = JSONObject().put("channel", channel)
+                                    .put("enabled", status.optBoolean("scheduleEnabled"))
+                                    .put("onMinute", on).put("offMinute", off).toString()
+                                dao.saveComponent(component.copy(payloadOn = config, payloadOff = config, payloadFormat = "JSON"))
+                            }
+                        }
+                    }
                 }
             }
         }

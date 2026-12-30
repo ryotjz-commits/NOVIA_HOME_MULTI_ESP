@@ -35,6 +35,7 @@ interface AppDao {
     @Query("SELECT c.* FROM components c JOIN topic_groups t ON c.topicGroupId=t.id WHERE t.accountId=:accountId") suspend fun componentsForAccount(accountId: String): List<ComponentEntity>
     @Query("SELECT * FROM components WHERE id=:id") suspend fun component(id: String): ComponentEntity?
     @Query("SELECT * FROM components") suspend fun componentsForAllAccounts(): List<ComponentEntity>
+    @Query("SELECT * FROM components ORDER BY name") fun allComponentsFlow(): Flow<List<ComponentEntity>>
     @Query("SELECT accountId FROM topic_groups WHERE id=:topicId") suspend fun accountIdForTopic(topicId: String): String?
     // Component is a parent row for panels. REPLACE performs DELETE+INSERT in SQLite;
     // with ON DELETE CASCADE that silently deletes its dashboard panel on every edit.
