@@ -84,6 +84,7 @@ class AppRepository(private val dao: AppDao, val mqtt: MqttManager) {
     suspend fun seedIfEmpty() = Unit
 
     suspend fun saveAccount(item: AccountEntity) = dao.saveAccount(item)
+    suspend fun allAccounts(): List<AccountEntity> = dao.allAccounts()
     suspend fun resetStaleConnectionStatuses() = dao.resetConnectionStatuses()
     suspend fun component(id: String) = dao.component(id)
     suspend fun accountIdForComponent(id: String): String? = dao.componentsForAllAccounts().firstOrNull { it.id == id }?.let { dao.accountIdForTopic(it.topicGroupId) }

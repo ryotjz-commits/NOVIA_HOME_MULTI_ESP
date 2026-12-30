@@ -139,9 +139,14 @@ private fun DashboardScreen(accounts: List<AccountEntity>, panels: List<PanelWit
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
-                IconButton(onClick = { vm.darkMode.value = !vm.darkMode.value }) {
+                IconButton(onClick = {
+                    val currentlyDark = vm.themeMode.value == "Dark" || (vm.themeMode.value == "System" && vm.darkMode.value)
+                    val nextDark = !currentlyDark
+                    vm.darkMode.value = nextDark
+                    vm.themeMode.value = if (nextDark) "Dark" else "Light"
+                }) {
                     Icon(
-                        if (vm.darkMode.value) Icons.Default.LightMode else Icons.Default.DarkMode,
+                        if (vm.themeMode.value == "Dark" || (vm.themeMode.value == "System" && vm.darkMode.value)) Icons.Default.LightMode else Icons.Default.DarkMode,
                         contentDescription = "Tema",
                         tint = MaterialTheme.colorScheme.primary
                     )

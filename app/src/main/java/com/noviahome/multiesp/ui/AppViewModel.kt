@@ -42,7 +42,27 @@ class AppViewModel(
     val darkMode = MutableStateFlow(initialDarkMode)
     val themeMode = MutableStateFlow(initialThemeMode)
     val accent = MutableStateFlow(initialAccent)
-    init { viewModelScope.launch { repo.resetStaleConnectionStatuses(); repo.seedIfEmpty() } }
+    init {
+        viewModelScope.launch {
+            repo.resetStaleConnectionStatuses()
+            repo.seedIfEmpty()
+            // Reconnect every saved broker whenever the user opens/restarts the app.
+            // Starting from an Activity is allowed by Android foreground-service rules.
+            val savedAccounts = runCatching { repo.allAccounts() }.getOrDefault(emptyList())
+            if (savedAccounts.isNotEmpty()) {
+                runCatching {
+                    val intent = Intent(appContext, MqttForegroundService::class.java)
+                    ContextCompat.startForegroundService(appContext, intent)
+                }
+                savedAccounts.forEach { account ->
+                    runCatching { repo.mqtt.connect(account) }
+                }
+                if (repo.mqtt.connectedCount() == 0) {
+                    appContext.stopService(Intent(appContext, MqttForegroundService::class.java))
+                }
+            }
+        }
+    }
     fun saveAccount(name: String, host: String, port: Int, username: String, password: String, useWebSocket: Boolean = false, useSSL: Boolean = true) = viewModelScope.launch {
         val item = AccountEntity(UUID.randomUUID().toString(), name, host, port, username, password, "n2-${UUID.randomUUID()}", useSSL = useSSL, useWebSocket = useWebSocket)
         repo.mqtt.let { /* koneksi dikelola setelah akun tersimpan */ }
