@@ -256,7 +256,16 @@ private fun AccountsScreen(accounts: List<AccountEntity>, topics: List<TopicGrou
                             topicSaving = true
                             vm.saveTopic(TopicGroupEntity(UUID.randomUUID().toString(), account.id, n, b)) { result ->
                                 topicSaving = false
-                                result.onSuccess { topicAccount = null }.onFailure { topicError = it.message ?: "Gagal menyimpan Topic Group." }
+                                result.onSuccess { saved ->
+                                    // Close only after repository has read the committed row back.
+                                    topicAccount = null
+                                    topicName = ""
+                                    topicBase = ""
+                                    topicError = null
+                                }.onFailure { error ->
+                                    topicError = error.message?.takeIf { it.isNotBlank() }
+                                        ?: "Gagal menyimpan Topic Group. Periksa akun dan database, lalu coba lagi."
+                                }
                             }
                         }
                     }

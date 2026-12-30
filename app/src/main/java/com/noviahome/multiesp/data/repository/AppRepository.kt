@@ -71,10 +71,13 @@ class AppRepository(private val dao: AppDao, val mqtt: MqttManager) {
     suspend fun accountIdForComponent(id: String): String? = dao.componentsForAllAccounts().firstOrNull { it.id == id }?.let { dao.accountIdForTopic(it.topicGroupId) }
     suspend fun saveComponent(item: ComponentEntity) = dao.saveComponent(item)
     suspend fun deleteComponent(item: ComponentEntity) = dao.deleteComponent(item)
-    suspend fun saveTopic(item: TopicGroupEntity) = withContext(Dispatchers.IO) {
+    suspend fun saveTopic(item: TopicGroupEntity): TopicGroupEntity = withContext(Dispatchers.IO) {
+        // Validate and persist in one explicit path. Return only after Room can read
+        // the inserted row back; the UI must never treat a queued write as success.
         val name = item.name.trim()
         val base = item.baseTopic.trim().trim('/')
-        require(dao.accountExists(item.accountId) > 0) { "Akun MQTT tidak ditemukan. Muat ulang halaman akun." }
+        require(item.id.isNotBlank()) { "ID Topic Group tidak valid. Tutup lalu buka kembali formulir." }
+        require(dao.account(item.accountId) != null) { "Akun MQTT tidak ditemukan. Kembali ke halaman Akun lalu coba lagi." }
         require(name.isNotBlank()) { "Nama Topic Group wajib diisi." }
         require(base.isNotBlank()) { "Base topic wajib diisi." }
         require(name.length <= 60) { "Nama Topic Group maksimal 60 karakter." }
@@ -82,8 +85,16 @@ class AppRepository(private val dao: AppDao, val mqtt: MqttManager) {
         require(!base.any { it.isWhitespace() }) { "Base topic tidak boleh mengandung spasi." }
         require(!base.contains('+') && !base.contains('#')) { "Base topic group tidak boleh memakai wildcard + atau #." }
         require(base.split('/').none { it.isBlank() }) { "Base topic memiliki segmen kosong. Periksa tanda /." }
+        require(dao.topicById(item.id) == null) { "ID Topic Group sudah digunakan. Silakan buka formulir baru." }
         require(dao.topicNameExists(item.accountId, name, item.id) == 0) { "Nama Topic Group sudah digunakan pada akun ini." }
-        dao.saveTopic(item.copy(name = name, baseTopic = base))
+        val normalized = item.copy(name = name, baseTopic = base)
+        try {
+            dao.saveTopic(normalized)
+        } catch (e: android.database.sqlite.SQLiteConstraintException) {
+            throw IllegalStateException("Database menolak Topic Group. Periksa akun induk atau apakah group sudah pernah tersimpan.", e)
+        }
+        dao.topicById(item.id)
+            ?: throw IllegalStateException("Penyimpanan belum terkonfirmasi oleh database. Coba lagi.")
     }
     suspend fun deleteTopic(item: TopicGroupEntity) = dao.deleteTopic(item)
     suspend fun deletePanel(panelId: String) = dao.panelById(panelId)?.let { dao.deletePanel(it) }

@@ -9,6 +9,7 @@ interface AppDao {
     @Query("SELECT * FROM accounts WHERE id=:id") suspend fun account(id: String): AccountEntity?
     @Query("SELECT COUNT(*) FROM accounts WHERE id=:id") suspend fun accountExists(id: String): Int
     @Query("SELECT COUNT(*) FROM topic_groups WHERE accountId=:accountId AND LOWER(name)=LOWER(:name) AND id != :excludeId") suspend fun topicNameExists(accountId: String, name: String, excludeId: String): Int
+    @Query("SELECT * FROM topic_groups WHERE id=:id LIMIT 1") suspend fun topicById(id: String): TopicGroupEntity?
     @Query("UPDATE accounts SET status = 'DISCONNECTED'") suspend fun resetConnectionStatuses()
     @Query("DELETE FROM panels") suspend fun clearPanels()
     @Query("DELETE FROM components") suspend fun clearComponents()
@@ -25,7 +26,7 @@ interface AppDao {
     @Delete suspend fun deleteAccount(item: AccountEntity)
     @Query("SELECT * FROM topic_groups WHERE accountId=:accountId ORDER BY name") fun topics(accountId: String): Flow<List<TopicGroupEntity>>
     @Query("SELECT * FROM topic_groups ORDER BY name") fun allTopics(): Flow<List<TopicGroupEntity>>
-    @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun saveTopic(item: TopicGroupEntity)
+    @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun saveTopic(item: TopicGroupEntity): Long
     @Delete suspend fun deleteTopic(item: TopicGroupEntity)
     @Query("SELECT * FROM components WHERE topicGroupId=:topicId ORDER BY name") fun components(topicId: String): Flow<List<ComponentEntity>>
     @Query("SELECT c.* FROM components c JOIN topic_groups t ON c.topicGroupId=t.id WHERE t.accountId=:accountId") suspend fun componentsForAccount(accountId: String): List<ComponentEntity>
