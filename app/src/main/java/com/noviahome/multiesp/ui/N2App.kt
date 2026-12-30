@@ -62,6 +62,7 @@ fun N2App(vm: AppViewModel) {
 @Composable
 private fun DashboardScreen(accounts: List<AccountEntity>, panels: List<PanelWithComponent>, values: Map<String, String>, vm: AppViewModel, onAdd: () -> Unit) {
     var accountFilter by remember { mutableStateOf("Semua") }
+    val visiblePanels = if (accountFilter == "Semua") panels else panels.filter { it.accountName == accountFilter }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -77,10 +78,10 @@ private fun DashboardScreen(accounts: List<AccountEntity>, panels: List<PanelWit
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Panel perangkat", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Text("${panels.size} tile", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+            Text("${visiblePanels.size} tile", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
         }
         Spacer(Modifier.height(12.dp))
-        if (panels.isEmpty()) {
+        if (visiblePanels.isEmpty()) {
             Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 Icon(Icons.Default.Widgets, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.height(12.dp)); Text("Dashboard masih kosong", style = MaterialTheme.typography.titleMedium)
@@ -88,7 +89,7 @@ private fun DashboardScreen(accounts: List<AccountEntity>, panels: List<PanelWit
                 Spacer(Modifier.height(16.dp)); Button(onClick = onAdd) { Text("Tambah Panel") }
             }
         } else {
-            LazyVerticalGridCompat(panels, values, vm)
+            LazyVerticalGridCompat(visiblePanels, values, vm)
         }
     }
 }
@@ -100,7 +101,7 @@ private fun LazyVerticalGridCompat(panels: List<PanelWithComponent>, values: Map
         items(panels.size, span = { index -> androidx.compose.foundation.lazy.grid.GridItemSpan(if (panels[index].size.startsWith("2x")) 2 else 1) }) { index ->
             val panel = panels[index]
             val value = values[panel.componentId].orEmpty()
-            val active = value == "1" || value.equals("true", true) || value.equals("ON", true)
+            val active = value.isNotBlank() && (value.equals(panel.valueOn, true) || value.equals("true", true) || value.equals("ON", true))
             var dragY by remember(panel.id) { mutableFloatStateOf(0f) }
             var menu by remember(panel.id) { mutableStateOf(false) }
             Card(onClick = { if (panel.componentType == "SWITCH" || panel.componentType == "BUTTON") vm.toggle(panel.componentId) },
@@ -189,7 +190,7 @@ private fun SettingsScreen(vm: AppViewModel) {
         Row(verticalAlignment = Alignment.CenterVertically) { Text("Mode gelap", modifier = Modifier.weight(1f)); Switch(vm.darkMode.value, { vm.darkMode.value = it }) }
         Text("Warna aksen", style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("Cyan", "Lime", "Magenta", "Orange", "Purple").forEach { FilterChip(vm.accent.value == it, { vm.accent.value = it }, label = { Text(it) }) } }
-        Divider()
+        HorizontalDivider()
         Text("Backup & Restore", style = MaterialTheme.typography.titleMedium)
         Text("Ekspor atau pulihkan akun, topic group, komponen, dan susunan tile dalam satu file JSON.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Button(onClick = { exportLauncher.launch("N2IotMqtt-backup.json") }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.FileUpload, null); Spacer(Modifier.width(8.dp)); Text("Export konfigurasi JSON") }

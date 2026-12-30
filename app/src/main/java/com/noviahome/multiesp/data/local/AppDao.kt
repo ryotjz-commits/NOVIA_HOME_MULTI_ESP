@@ -31,7 +31,7 @@ interface AppDao {
     @Query("SELECT accountId FROM topic_groups WHERE id=:topicId") suspend fun accountIdForTopic(topicId: String): String?
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveComponent(item: ComponentEntity)
     @Delete suspend fun deleteComponent(item: ComponentEntity)
-    @Query("SELECT p.*, c.name AS componentName, c.type AS componentType, c.icon AS componentIcon, c.colorActive AS activeColor FROM panels p JOIN components c ON p.componentId=c.id ORDER BY p.sortOrder") fun dashboard(): Flow<List<PanelWithComponent>>
+    @Query("SELECT p.*, c.name AS componentName, c.type AS componentType, c.icon AS componentIcon, c.colorActive AS activeColor, c.valueOn AS valueOn, a.name AS accountName FROM panels p JOIN components c ON p.componentId=c.id JOIN topic_groups t ON c.topicGroupId=t.id JOIN accounts a ON t.accountId=a.id ORDER BY p.sortOrder") fun dashboard(): Flow<List<PanelWithComponent>>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun savePanel(item: PanelEntity)
     @Delete suspend fun deletePanel(item: PanelEntity)
     @Query("UPDATE panels SET sortOrder=:order, size=:size WHERE id=:id") suspend fun updatePanelLayout(id: String, order: Int, size: String)
@@ -44,5 +44,6 @@ interface AppDao {
 data class PanelWithComponent(
     val id: String, val componentId: String, val size: String, val sortOrder: Int,
     val showLabel: Boolean, val showValue: Boolean, val customLabel: String,
-    val componentName: String, val componentType: String, val componentIcon: String, val activeColor: String
+    val componentName: String, val componentType: String, val componentIcon: String, val activeColor: String,
+    val valueOn: String, val accountName: String
 )

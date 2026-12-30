@@ -21,8 +21,10 @@ class MqttManager(private val dao: AppDao) {
     private val _incoming = MutableSharedFlow<Incoming>(extraBufferCapacity = 128)
     val incoming = _incoming.asSharedFlow()
 
-    suspend fun connect(account: AccountEntity) {
+    suspend fun connect(account: AccountEntity) = withContext(Dispatchers.IO) {
         disconnect(account.id)
+        require(account.host.isNotBlank()) { "Host broker belum diisi" }
+        require(account.port in 1..65535) { "Port broker tidak valid" }
         dao.saveAccount(account.copy(status = "CONNECTING"))
         val client = MqttClient.builder().useMqttVersion3().identifier(account.clientId.ifBlank { "n2-${account.id}" })
             .serverHost(account.host.trim()).serverPort(account.port)
@@ -40,6 +42,7 @@ class MqttManager(private val dao: AppDao) {
             future.get()
             dao.saveAccount(account.copy(status = "CONNECTED"))
             subscribeAll(account.id, client)
+            scheduleReconnect(account.id)
         } catch (e: Exception) {
             dao.saveAccount(account.copy(status = "ERROR"))
             scheduleReconnect(account.id)
@@ -74,7 +77,7 @@ class MqttManager(private val dao: AppDao) {
                         else b.send().get()
                         dao.saveAccount(account.copy(status = "CONNECTED"))
                         subscribeAll(accountId, session.client)
-                        break
+                        delayMs = 2_000L
                     }
                 } catch (_: Exception) {
                     dao.saveAccount(account.copy(status = "ERROR"))
@@ -84,15 +87,16 @@ class MqttManager(private val dao: AppDao) {
         }
     }
 
-    suspend fun publish(accountId: String, component: ComponentEntity, payload: String) {
+    suspend fun publish(accountId: String, component: ComponentEntity, payload: String) = withContext(Dispatchers.IO) {
         require(component.publishTopic.isNotBlank()) { "Publish topic belum diisi" }
         val client = sessions[accountId]?.client ?: error("Akun belum terhubung")
+        require(client.state.isConnected) { "Koneksi MQTT terputus" }
         val qos = when (component.qos.coerceIn(0, 2)) { 1 -> MqttQos.AT_LEAST_ONCE; 2 -> MqttQos.EXACTLY_ONCE; else -> MqttQos.AT_MOST_ONCE }
         client.publishWith().topic(component.publishTopic).payload(payload.toByteArray()).qos(qos).retain(component.retained).send().get()
     }
 
-    suspend fun disconnect(accountId: String) {
-        val session = sessions.remove(accountId) ?: return
+    suspend fun disconnect(accountId: String) = withContext(Dispatchers.IO) {
+        val session = sessions.remove(accountId) ?: return@withContext
         session.reconnectJob?.cancel()
         runCatching { session.client.disconnect().get() }
         dao.account(accountId)?.let { dao.saveAccount(it.copy(status = "DISCONNECTED")) }

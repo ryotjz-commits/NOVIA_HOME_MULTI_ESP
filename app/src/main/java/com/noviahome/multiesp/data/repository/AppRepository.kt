@@ -59,17 +59,30 @@ class AppRepository(private val dao: AppDao, val mqtt: MqttManager) {
     suspend fun clearLogs() = dao.clearLogs()
 
     data class Backup(val version: Int = 1, val accounts: List<AccountEntity>, val topics: List<TopicGroupEntity>, val components: List<ComponentEntity>, val panels: List<PanelEntity>)
+    private data class BackupImport(
+        val version: Int? = null,
+        val accounts: List<AccountEntity>? = null,
+        val topics: List<TopicGroupEntity>? = null,
+        val components: List<ComponentEntity>? = null,
+        val panels: List<PanelEntity>? = null
+    )
     suspend fun exportJson(): String = GsonBuilder().setPrettyPrinting().create().toJson(Backup(1, dao.allAccounts(), dao.allTopicRows(), dao.componentsForAllAccounts(), dao.allPanels()))
     suspend fun importJson(json: String) = withContext(Dispatchers.IO) {
-        val data = Gson().fromJson(json, Backup::class.java) ?: error("File backup tidak valid")
-        require(data.version == 1) { "Versi backup tidak didukung" }
-        require(data.accounts != null && data.topics != null && data.components != null && data.panels != null) { "Struktur backup tidak lengkap" }
-        require(data.topics.all { t -> data.accounts.any { it.id == t.accountId } }) { "Relasi akun pada backup tidak valid" }
-        require(data.components.all { c -> data.topics.any { it.id == c.topicGroupId } }) { "Relasi topic pada backup tidak valid" }
-        require(data.panels.all { p -> data.components.any { it.id == p.componentId } }) { "Relasi panel pada backup tidak valid" }
+        val parsed = runCatching { Gson().fromJson(json, BackupImport::class.java) }
+            .getOrElse { throw IllegalArgumentException("File backup tidak valid: ${it.message}") }
+            ?: error("File backup tidak valid")
+        require(parsed.version == 1) { "Versi backup tidak didukung" }
+        val backupAccounts = parsed.accounts ?: error("Data akun pada backup tidak lengkap")
+        val backupTopics = parsed.topics ?: error("Data topic group pada backup tidak lengkap")
+        val backupComponents = parsed.components ?: error("Data komponen pada backup tidak lengkap")
+        val backupPanels = parsed.panels ?: error("Data panel pada backup tidak lengkap")
+        require(backupTopics.all { t -> backupAccounts.any { it.id == t.accountId } }) { "Relasi akun pada backup tidak valid" }
+        require(backupComponents.all { c -> backupTopics.any { it.id == c.topicGroupId } }) { "Relasi topic pada backup tidak valid" }
+        require(backupPanels.all { p -> backupComponents.any { it.id == p.componentId } }) { "Relasi panel pada backup tidak valid" }
+        // Semua struktur dan relasi divalidasi sebelum database lama disentuh.
         dao.clearPanels(); dao.clearComponents(); dao.clearTopics(); dao.clearAccounts(); dao.clearLogs()
-        data.accounts.forEach { dao.saveAccount(it.copy(status = "DISCONNECTED")) }
-        dao.saveTopics(data.topics); dao.saveComponents(data.components); dao.savePanels(data.panels)
+        backupAccounts.forEach { dao.saveAccount(it.copy(status = "DISCONNECTED")) }
+        dao.saveTopics(backupTopics); dao.saveComponents(backupComponents); dao.savePanels(backupPanels)
     }
 
     suspend fun updatePanel(panelId: String, order: Int, size: String) = dao.updatePanelLayout(panelId, order, size)

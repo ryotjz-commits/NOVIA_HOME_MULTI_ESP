@@ -18,7 +18,8 @@ class MainActivity : ComponentActivity() {
         val repository = AppRepository(dao, MqttManager(dao))
         setContent {
             val vm: AppViewModel = viewModel(factory = AppViewModel.factory(repository))
-            N2Theme(dark = vm.darkMode.value) { N2App(vm) }
+            val darkMode = vm.darkMode.collectAsState().value
+            N2Theme(dark = darkMode) { N2App(vm) }
         }
     }
 }
