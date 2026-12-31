@@ -55,14 +55,10 @@ class AppViewModel(
             // Reconnect every saved broker whenever the user opens/restarts the app.
             // Starting from an Activity is allowed by Android foreground-service rules.
             val savedAccounts = runCatching { repo.allAccounts() }.getOrDefault(emptyList())
-            val accountsNeedingConnection = savedAccounts.filterNot { repo.mqtt.isConnected(it.id) }
-            if (accountsNeedingConnection.isNotEmpty()) {
+            if (savedAccounts.isNotEmpty()) {
+                // Foreground service owns connection restoration; Activity only requests startup.
                 runCatching {
-                    val intent = Intent(appContext, MqttForegroundService::class.java)
-                    ContextCompat.startForegroundService(appContext, intent)
-                }
-                accountsNeedingConnection.forEach { account ->
-                    runCatching { repo.mqtt.connect(account) }
+                    ContextCompat.startForegroundService(appContext, Intent(appContext, MqttForegroundService::class.java))
                 }
             }
         }
@@ -77,7 +73,6 @@ class AppViewModel(
         runCatching {
             val intent = Intent(appContext, MqttForegroundService::class.java)
             ContextCompat.startForegroundService(appContext, intent)
-            repo.mqtt.connect(account)
         }.onFailure {
             // Jangan hentikan foreground service saat percobaan pertama gagal.
             // MqttManager masih menjalankan retry otomatis di background.

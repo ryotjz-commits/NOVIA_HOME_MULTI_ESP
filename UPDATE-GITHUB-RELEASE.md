@@ -39,3 +39,10 @@ base64 -w 0 n2-release.jks
 ```
 
 Salin hasil Base64 ke secret `N2_KEYSTORE_BASE64`, lalu isi password dan alias pada tiga secret lainnya. Simpan file `.jks` dan password di dua tempat aman yang terpisah. Jangan kirim keystore atau password melalui chat publik, issue, atau commit repository.
+
+## Validasi integritas APK
+
+- Aplikasi membaca digest SHA-256 asset APK dari GitHub Releases API.
+- Setelah DownloadManager menyelesaikan unduhan, aplikasi menghitung ulang SHA-256 file lokal.
+- Installer Android hanya dibuka jika hash cocok. Jika digest tidak tersedia atau hash berbeda, pemasangan otomatis dibatalkan.
+- Halaman Settings juga memeriksa release secara otomatis ketika dibuka; tombol pemeriksaan manual tetap tersedia.

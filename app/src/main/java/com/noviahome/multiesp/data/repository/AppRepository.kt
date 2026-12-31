@@ -2,15 +2,23 @@ package com.noviahome.multiesp.data.repository
 
 import com.noviahome.multiesp.data.local.*
 import com.noviahome.multiesp.mqtt.MqttManager
+import com.noviahome.multiesp.security.CredentialVault
+import android.content.Context
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.first
 import com.google.gson.JsonParser
-import org.json.JSONObject
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.util.UUID
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
+import org.json.JSONObject
 
-class AppRepository(private val dao: AppDao, val mqtt: MqttManager) {
+private val Context.dashboardStateStore by preferencesDataStore(name = "n2_dashboard_state")
+
+class AppRepository(private val dao: AppDao, val mqtt: MqttManager, private val vault: CredentialVault, private val context: Context) {
     val accounts = dao.accounts()
     val topics = dao.allTopics()
     val dashboard = dao.dashboard()
@@ -20,8 +28,25 @@ class AppRepository(private val dao: AppDao, val mqtt: MqttManager) {
     val values = _values.asStateFlow()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    private val cachedValuesKey = stringPreferencesKey("latest_component_values_v1")
+
     init {
         scope.launch {
+            // Restore the last known values immediately; MQTT retained/sync messages replace them as they arrive.
+            runCatching {
+                val cached = context.dashboardStateStore.data.first()[cachedValuesKey]
+                if (!cached.isNullOrBlank()) {
+                    val json = JSONObject(cached)
+                    val restored = buildMap {
+                        val keys = json.keys()
+                        while (keys.hasNext()) {
+                            val key = keys.next()
+                            put(key, json.optString(key, ""))
+                        }
+                    }
+                    _values.value = restored
+                }
+            }
             var incomingCount = 0
             mqtt.incoming.collect { message ->
                 // Satu pesan rusak atau kegagalan SQLite tidak boleh mematikan collector
@@ -36,7 +61,13 @@ class AppRepository(private val dao: AppDao, val mqtt: MqttManager) {
                         .filter { topicMatches(it.subscribeTopic, message.topic) }
                         .forEach { component ->
                             val value = extractValue(message.payload, component.jsonPath)
-                            _values.update { it + (component.id to value) }
+                            val updated = _values.updateAndGet { it + (component.id to value) }
+                            // Keep the last known device snapshot across process death and app relaunch.
+                            runCatching {
+                                val snapshot = JSONObject()
+                                updated.forEach { (id, cachedValue) -> snapshot.put(id, cachedValue) }
+                                context.dashboardStateStore.edit { it[cachedValuesKey] = snapshot.toString() }
+                            }
                             // ESP32 is the source of truth for SCHEDULE. Persist its reported
                             // channel settings locally so reopening the editor mirrors firmware.
                             if (component.type.equals("SCHEDULE", ignoreCase = true) && value.startsWith("{")) {
@@ -102,8 +133,12 @@ class AppRepository(private val dao: AppDao, val mqtt: MqttManager) {
     // seluruh widget dibuat dari konfigurasi pengguna.
     suspend fun seedIfEmpty() = Unit
 
-    suspend fun saveAccount(item: AccountEntity) = dao.saveAccount(item)
-    suspend fun allAccounts(): List<AccountEntity> = dao.allAccounts()
+    suspend fun saveAccount(item: AccountEntity) = dao.saveAccount(item.copy(password = vault.encrypt(item.password)))
+    suspend fun allAccounts(): List<AccountEntity> = dao.allAccounts().map { stored ->
+        val clear = vault.decrypt(stored.password)
+        if (clear.isNotEmpty() && !vault.isEncrypted(stored.password)) dao.saveAccount(stored.copy(password = vault.encrypt(clear)))
+        stored.copy(password = clear)
+    }
     suspend fun resetStaleConnectionStatuses() = dao.resetConnectionStatuses()
     suspend fun component(id: String) = dao.component(id)
     suspend fun accountIdForComponent(id: String): String? = dao.componentsForAllAccounts().firstOrNull { it.id == id }?.let { dao.accountIdForTopic(it.topicGroupId) }
@@ -145,6 +180,8 @@ class AppRepository(private val dao: AppDao, val mqtt: MqttManager) {
         // Putuskan sesi sebelum menghapus akun agar callback broker lama tidak menulis log lagi.
         mqtt.disconnectAll()
         dao.clearPanels(); dao.clearComponents(); dao.clearTopics(); dao.clearAccounts(); dao.clearLogs()
+        _values.value = emptyMap()
+        context.dashboardStateStore.edit { it.remove(cachedValuesKey) }
     }
     suspend fun deletePanel(panelId: String) = dao.panelById(panelId)?.let { dao.deletePanel(it) }
     suspend fun clearLogs() = dao.clearLogs()
@@ -162,7 +199,7 @@ class AppRepository(private val dao: AppDao, val mqtt: MqttManager) {
         val components: List<ComponentEntity>? = null,
         val panels: List<PanelEntity>? = null
     )
-    suspend fun exportJson(): String = GsonBuilder().setPrettyPrinting().create().toJson(Backup(1, dao.allAccounts(), dao.allTopicRows(), dao.componentsForAllAccounts(), dao.allPanels()))
+    suspend fun exportJson(): String = GsonBuilder().setPrettyPrinting().create().toJson(Backup(1, allAccounts(), dao.allTopicRows(), dao.componentsForAllAccounts(), dao.allPanels()))
     suspend fun importJson(json: String) = withContext(Dispatchers.IO) {
         require(json.length <= 5_000_000) { "File backup terlalu besar (maksimal 5 MB)." }
         val parsed = runCatching { Gson().fromJson(json, BackupImport::class.java) }
@@ -182,7 +219,7 @@ class AppRepository(private val dao: AppDao, val mqtt: MqttManager) {
         // Semua struktur dan relasi divalidasi sebelum database lama disentuh.
         // Tutup sesi aktif agar tidak ada client lama yang tetap memakai kredensial sebelum restore.
         mqtt.disconnectAll()
-        dao.replaceAllData(backupAccounts, backupTopics, backupComponents, backupPanels)
+        dao.replaceAllData(backupAccounts.map { it.copy(password = vault.encrypt(it.password)) }, backupTopics, backupComponents, backupPanels)
         dao.clearLogs()
     }
 

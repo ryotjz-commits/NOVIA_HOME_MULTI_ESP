@@ -835,6 +835,29 @@ private fun SettingsScreen(vm: AppViewModel) {
     var pendingDownloadId by remember { mutableStateOf<Long?>(null) }
     val scope = rememberCoroutineScope()
     val activeDownloadId by rememberUpdatedState(pendingDownloadId)
+
+    suspend fun refreshLatestRelease() {
+        checkingUpdate = true
+        updateMessage = "Memeriksa GitHub Release..."
+        try {
+            val release = GithubUpdateManager.checkLatest()
+            updateInfo = release
+            updateMessage = if (GithubUpdateManager.isNewer(release.tagName, BuildConfig.VERSION_NAME)) {
+                if (release.apkUrl == null) "Versi ${release.tagName} tersedia, tetapi APK belum dilampirkan pada Release."
+                else if (release.apkSha256 == null) "Pembaruan ${release.tagName} tersedia, tetapi GitHub belum menyediakan checksum SHA-256 APK."
+                else "Pembaruan tersedia: ${release.tagName}"
+            } else "Aplikasi sudah menggunakan versi terbaru (${BuildConfig.VERSION_NAME})."
+        } catch (error: Exception) {
+            updateMessage = "Pemeriksaan gagal: ${error.message ?: "Periksa koneksi internet."}"
+        } finally {
+            checkingUpdate = false
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (updateInfo == null) refreshLatestRelease()
+    }
+
     DisposableEffect(context) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(receiverContext: Context?, intent: Intent?) {
@@ -853,13 +876,17 @@ private fun SettingsScreen(vm: AppViewModel) {
                                 } else {
                                     val apkUri = manager.getUriForDownloadedFile(completedId)
                                     if (apkUri != null) {
+                                        val expectedDigest = updateInfo?.apkSha256
                                         val installIntent = Intent(Intent.ACTION_VIEW).apply {
                                             setDataAndType(apkUri, "application/vnd.android.package-archive")
                                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
                                         }
-                                        runCatching { context.startActivity(installIntent) }
-                                            .onSuccess { updateMessage = "APK siap dipasang melalui installer Android." }
-                                            .onFailure { updateMessage = "APK terunduh, tetapi installer tidak dapat dibuka: ${it.message}" }
+                                        runCatching {
+                                            GithubUpdateManager.verifyDownloadedApk(context, apkUri, expectedDigest)
+                                            context.startActivity(installIntent)
+                                        }
+                                            .onSuccess { updateMessage = "Checksum SHA-256 cocok. APK siap dipasang melalui installer Android." }
+                                            .onFailure { updateMessage = "APK tidak dipasang: ${it.message}" }
                                     } else updateMessage = "APK terunduh, tetapi URI file tidak tersedia. Periksa folder Download."
                                 }
                             } else {
@@ -909,22 +936,7 @@ private fun SettingsScreen(vm: AppViewModel) {
                 Text(updateMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(
-                        onClick = {
-                            checkingUpdate = true
-                            updateMessage = "Memeriksa GitHub Release..."
-                            scope.launch {
-                                runCatching { GithubUpdateManager.checkLatest() }
-                                    .onSuccess { release ->
-                                        updateInfo = release
-                                        updateMessage = if (GithubUpdateManager.isNewer(release.tagName, BuildConfig.VERSION_NAME)) {
-                                            if (release.apkUrl == null) "Versi ${release.tagName} tersedia, tetapi APK belum dilampirkan pada Release."
-                                            else "Pembaruan tersedia: ${release.tagName}"
-                                        } else "Aplikasi sudah menggunakan versi terbaru (${BuildConfig.VERSION_NAME})."
-                                    }
-                                    .onFailure { updateMessage = "Pemeriksaan gagal: ${it.message ?: "Periksa koneksi internet."}" }
-                                checkingUpdate = false
-                            }
-                        },
+                        onClick = { scope.launch { refreshLatestRelease() } },
                         enabled = !checkingUpdate,
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(10.dp)
@@ -941,7 +953,7 @@ private fun SettingsScreen(vm: AppViewModel) {
                     Text("${release.releaseName} · ${release.tagName}", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
                     if (release.publishedAt.isNotBlank()) Text("Rilis: ${release.publishedAt.take(10)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(release.notes.take(1200), style = MaterialTheme.typography.bodySmall, maxLines = 8, overflow = TextOverflow.Ellipsis)
-                    if (GithubUpdateManager.isNewer(release.tagName, BuildConfig.VERSION_NAME) && release.apkUrl != null) {
+                    if (GithubUpdateManager.isNewer(release.tagName, BuildConfig.VERSION_NAME) && release.apkUrl != null && release.apkSha256 != null) {
                         Button(
                             onClick = {
                                 runCatching { GithubUpdateManager.enqueueApkDownload(context, release) }

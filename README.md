@@ -37,3 +37,12 @@ ZIP source telah diperiksa dan dikoreksi. Build APK penuh dan uji komunikasi bro
 ## Pembaruan aplikasi
 
 Aplikasi dapat memeriksa GitHub Release terbaru melalui **Pengaturan → Pembaruan aplikasi**. Untuk menerbitkan APK update, ikuti panduan [UPDATE-GITHUB-RELEASE.md](UPDATE-GITHUB-RELEASE.md). Rilis harus memakai tag `vMAJOR.MINOR.PATCH` dan keystore Android release yang sama untuk setiap versi.
+
+## Stabilization Phase 2
+
+- MQTT reconnect is now initiated by `MqttForegroundService`; the service restores all saved brokers after startup/recreation.
+- Broker passwords are encrypted at rest with AES-GCM and an Android Keystore key.
+- Last received component values are cached with Preferences DataStore and restored on app relaunch.
+- GitHub APK downloads are checked against the release asset SHA-256 digest before opening the Android installer.
+
+See `AUDIT-PHASE2-SECURITY-MQTT-RECOVERY-2026-12-31.md` for limitations and test requirements. JSON exports still contain broker passwords in plaintext so they can be restored on another device; protect backup files accordingly.

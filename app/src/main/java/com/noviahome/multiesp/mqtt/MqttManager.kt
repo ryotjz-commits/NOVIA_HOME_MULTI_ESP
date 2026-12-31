@@ -4,6 +4,7 @@ import com.hivemq.client.mqtt.MqttClient
 import com.hivemq.client.mqtt.datatypes.MqttQos
 import com.hivemq.client.mqtt.mqtt3.Mqtt3AsyncClient
 import com.noviahome.multiesp.data.local.*
+import com.noviahome.multiesp.security.CredentialVault
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -17,7 +18,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.min
 
 /** Satu client independen untuk setiap akun/broker. */
-class MqttManager(private val dao: AppDao) {
+class MqttManager(private val dao: AppDao, private val vault: CredentialVault) {
     data class Incoming(val accountId: String, val topic: String, val payload: String)
     private data class Session(val client: Mqtt3AsyncClient, var reconnectJob: Job? = null) {
         val subscriptions = ConcurrentHashMap<String, Int>()
@@ -25,12 +26,16 @@ class MqttManager(private val dao: AppDao) {
         @Volatile var subscriptionsReady: Boolean = false
     }
     private val sessions = ConcurrentHashMap<String, Session>()
+    private val connectionLocks = ConcurrentHashMap<String, Mutex>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _incoming = MutableSharedFlow<Incoming>(extraBufferCapacity = 512, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val incoming = _incoming.asSharedFlow()
 
     suspend fun connect(account: AccountEntity) = withContext(Dispatchers.IO) {
-        disconnect(account.id)
+        val lock = connectionLocks.computeIfAbsent(account.id) { Mutex() }
+        lock.withLock {
+        if (isConnected(account.id)) return@withLock
+        disconnectInternal(account.id)
         require(account.host.isNotBlank()) { "Host broker belum diisi" }
         require(account.port in 1..65535) { "Port broker tidak valid" }
         dao.updateAccountStatus(account.id, "CONNECTING")
@@ -46,7 +51,7 @@ class MqttManager(private val dao: AppDao) {
         try {
             val builder = client.connectWith().cleanSession(account.cleanSession).keepAlive(account.keepAlive.coerceIn(10, 65535))
             val future = if (account.username.isNotBlank()) builder.simpleAuth().username(account.username)
-                .password(account.password.toByteArray()).applySimpleAuth().send() else builder.send()
+                .password(vault.decrypt(account.password).toByteArray()).applySimpleAuth().send() else builder.send()
             future.get(15, TimeUnit.SECONDS)
             dao.updateAccountStatus(account.id, "CONNECTED")
             subscribeAll(account.id, session)
@@ -55,6 +60,7 @@ class MqttManager(private val dao: AppDao) {
             dao.updateAccountStatus(account.id, "ERROR")
             scheduleReconnect(account.id)
             throw e
+        }
         }
     }
 
@@ -124,7 +130,7 @@ class MqttManager(private val dao: AppDao) {
                     if (!session.client.state.isConnected) {
                         dao.updateAccountStatus(account.id, "CONNECTING")
                         val b = session.client.connectWith().cleanSession(account.cleanSession).keepAlive(account.keepAlive.coerceIn(10, 65535))
-                        if (account.username.isNotBlank()) b.simpleAuth().username(account.username).password(account.password.toByteArray()).applySimpleAuth().send().get(15, TimeUnit.SECONDS)
+                        if (account.username.isNotBlank()) b.simpleAuth().username(account.username).password(vault.decrypt(account.password).toByteArray()).applySimpleAuth().send().get(15, TimeUnit.SECONDS)
                         else b.send().get(15, TimeUnit.SECONDS)
                         session.subscriptionMutex.withLock {
                             session.subscriptions.clear()
@@ -153,7 +159,12 @@ class MqttManager(private val dao: AppDao) {
     }
 
     suspend fun disconnect(accountId: String) = withContext(Dispatchers.IO) {
-        val session = sessions.remove(accountId) ?: return@withContext
+        val lock = connectionLocks.computeIfAbsent(accountId) { Mutex() }
+        lock.withLock { disconnectInternal(accountId) }
+    }
+
+    private suspend fun disconnectInternal(accountId: String) {
+        val session = sessions.remove(accountId) ?: return
         session.reconnectJob?.cancel()
         runCatching { session.client.disconnect().get(5, TimeUnit.SECONDS) }
         dao.updateAccountStatus(accountId, "DISCONNECTED")

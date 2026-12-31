@@ -9,6 +9,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 
 data class GithubRelease(
     val tagName: String,
@@ -16,7 +17,8 @@ data class GithubRelease(
     val notes: String,
     val publishedAt: String,
     val releaseUrl: String,
-    val apkUrl: String?
+    val apkUrl: String?,
+    val apkSha256: String?
 )
 
 /** Pemeriksa rilis resmi GitHub. Tidak memerlukan token untuk repository publik. */
@@ -52,6 +54,7 @@ object GithubUpdateManager {
             require(htmlUrl.startsWith("https://github.com/", ignoreCase = true)) { "Alamat release GitHub tidak valid." }
             val assets = json.optJSONArray("assets")
             var apkUrl: String? = null
+            var apkSha256: String? = null
             if (assets != null) {
                 for (index in 0 until assets.length()) {
                     val asset = assets.optJSONObject(index) ?: continue
@@ -59,6 +62,7 @@ object GithubUpdateManager {
                     val url = asset.optString("browser_download_url")
                     if (name.endsWith(".apk", ignoreCase = true) && url.startsWith("https://github.com/", ignoreCase = true)) {
                         apkUrl = url
+                        apkSha256 = asset.optString("digest").removePrefix("sha256:").takeIf { it.matches(Regex("[a-fA-F0-9]{64}")) }
                         break
                     }
                 }
@@ -69,7 +73,8 @@ object GithubUpdateManager {
                 notes = json.optString("body").ifBlank { "Tidak ada catatan perubahan." },
                 publishedAt = json.optString("published_at"),
                 releaseUrl = htmlUrl,
-                apkUrl = apkUrl
+                apkUrl = apkUrl,
+                apkSha256 = apkSha256
             )
         } finally {
             connection.disconnect()
@@ -88,6 +93,24 @@ object GithubUpdateManager {
             if (r != l) return r > l
         }
         return false
+    }
+
+
+    /** Verifies the downloaded APK against GitHub's SHA-256 asset digest before installation. */
+    fun verifyDownloadedApk(context: Context, uri: Uri, expectedSha256: String?) {
+        val expected = expectedSha256?.lowercase()?.takeIf { it.matches(Regex("[a-f0-9]{64}")) }
+            ?: error("GitHub Release belum menyediakan SHA-256 APK. Demi keamanan, pemasangan otomatis dibatalkan.")
+        val digest = MessageDigest.getInstance("SHA-256")
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        } ?: error("File APK hasil unduhan tidak dapat dibaca.")
+        val actual = digest.digest().joinToString("") { "%02x".format(it) }
+        require(actual == expected) { "Checksum APK tidak cocok. File mungkin rusak atau berubah; pemasangan dibatalkan." }
     }
 
     fun enqueueApkDownload(context: Context, release: GithubRelease): Long {
