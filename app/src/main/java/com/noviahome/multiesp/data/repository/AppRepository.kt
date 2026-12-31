@@ -22,27 +22,46 @@ class AppRepository(private val dao: AppDao, val mqtt: MqttManager) {
 
     init {
         scope.launch {
+            var incomingCount = 0
             mqtt.incoming.collect { message ->
-                dao.addLog(MqttLogEntity(accountId = message.accountId, accountName = dao.account(message.accountId)?.name.orEmpty(), topic = message.topic, payload = message.payload, direction = "IN"))
-                dao.componentsForAccount(message.accountId).filter { topicMatches(it.subscribeTopic, message.topic) }.forEach { component ->
-                    val value = extractValue(message.payload, component.jsonPath)
-                    _values.update { it + (component.id to value) }
-                    // ESP32 is the source of truth for SCHEDULE. Persist its reported
-                    // channel settings locally so reopening the editor mirrors firmware.
-                    if (component.type.equals("SCHEDULE", ignoreCase = true) && value.startsWith("{")) {
-                        runCatching {
-                            val status = JSONObject(value)
-                            val channel = status.optInt("channel", 0)
-                            val on = status.optInt("scheduleOn", -1)
-                            val off = status.optInt("scheduleOff", -1)
-                            if (channel in 1..4 && on in 0..1439 && off in 0..1439 && status.has("scheduleEnabled")) {
-                                val config = JSONObject().put("channel", channel)
-                                    .put("enabled", status.optBoolean("scheduleEnabled"))
-                                    .put("onMinute", on).put("offMinute", off).toString()
-                                dao.saveComponent(component.copy(payloadOn = config, payloadOff = config, payloadFormat = "JSON"))
+                // Satu pesan rusak atau kegagalan SQLite tidak boleh mematikan collector
+                // permanen; pesan berikutnya tetap harus dapat memperbarui dashboard.
+                try {
+                    val accountName = dao.account(message.accountId)?.name.orEmpty()
+                    dao.addLog(MqttLogEntity(accountId = message.accountId, accountName = accountName,
+                        topic = message.topic.take(512), payload = message.payload.take(4000), direction = "IN"))
+                    incomingCount++
+                    if (incomingCount % 50 == 0) dao.pruneLogs()
+                    dao.componentsForAccount(message.accountId)
+                        .filter { topicMatches(it.subscribeTopic, message.topic) }
+                        .forEach { component ->
+                            val value = extractValue(message.payload, component.jsonPath)
+                            _values.update { it + (component.id to value) }
+                            // ESP32 is the source of truth for SCHEDULE. Persist its reported
+                            // channel settings locally so reopening the editor mirrors firmware.
+                            if (component.type.equals("SCHEDULE", ignoreCase = true) && value.startsWith("{")) {
+                                try {
+                                    val status = JSONObject(value)
+                                    val channel = status.optInt("channel", 0)
+                                    val on = status.optInt("scheduleOn", -1)
+                                    val off = status.optInt("scheduleOff", -1)
+                                    if (channel in 1..4 && on in 0..1439 && off in 0..1439 && status.has("scheduleEnabled")) {
+                                        val config = JSONObject().put("channel", channel)
+                                            .put("enabled", status.optBoolean("scheduleEnabled"))
+                                            .put("onMinute", on).put("offMinute", off).toString()
+                                        dao.saveComponent(component.copy(payloadOn = config, payloadOff = config, payloadFormat = "JSON"))
+                                    }
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    // Abaikan payload schedule tidak valid; collector tetap hidup.
+                                }
                             }
                         }
-                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // Kegagalan satu pesan tidak boleh menghentikan penerimaan MQTT berikutnya.
                 }
             }
         }
@@ -131,7 +150,8 @@ class AppRepository(private val dao: AppDao, val mqtt: MqttManager) {
     suspend fun clearLogs() = dao.clearLogs()
     suspend fun logOutbound(accountId: String, topic: String, payload: String) {
         val account = dao.account(accountId)
-        dao.addLog(MqttLogEntity(accountId = accountId, accountName = account?.name.orEmpty(), topic = topic, payload = payload, direction = "OUT"))
+        dao.addLog(MqttLogEntity(accountId = accountId, accountName = account?.name.orEmpty(), topic = topic.take(512), payload = payload.take(4000), direction = "OUT"))
+        dao.pruneLogs()
     }
 
     data class Backup(val version: Int = 1, val accounts: List<AccountEntity>, val topics: List<TopicGroupEntity>, val components: List<ComponentEntity>, val panels: List<PanelEntity>)
@@ -144,6 +164,7 @@ class AppRepository(private val dao: AppDao, val mqtt: MqttManager) {
     )
     suspend fun exportJson(): String = GsonBuilder().setPrettyPrinting().create().toJson(Backup(1, dao.allAccounts(), dao.allTopicRows(), dao.componentsForAllAccounts(), dao.allPanels()))
     suspend fun importJson(json: String) = withContext(Dispatchers.IO) {
+        require(json.length <= 5_000_000) { "File backup terlalu besar (maksimal 5 MB)." }
         val parsed = runCatching { Gson().fromJson(json, BackupImport::class.java) }
             .getOrElse { throw IllegalArgumentException("File backup tidak valid: ${it.message}") }
             ?: error("File backup tidak valid")
@@ -152,9 +173,12 @@ class AppRepository(private val dao: AppDao, val mqtt: MqttManager) {
         val backupTopics = parsed.topics ?: error("Data topic group pada backup tidak lengkap")
         val backupComponents = parsed.components ?: error("Data komponen pada backup tidak lengkap")
         val backupPanels = parsed.panels ?: error("Data panel pada backup tidak lengkap")
-        require(backupTopics.all { t -> backupAccounts.any { it.id == t.accountId } }) { "Relasi akun pada backup tidak valid" }
-        require(backupComponents.all { c -> backupTopics.any { it.id == c.topicGroupId } }) { "Relasi topic pada backup tidak valid" }
-        require(backupPanels.all { p -> backupComponents.any { it.id == p.componentId } }) { "Relasi panel pada backup tidak valid" }
+        require(backupAccounts.size <= 100 && backupTopics.size <= 500 && backupComponents.size <= 2000 && backupPanels.size <= 2000) { "Jumlah data backup melewati batas keamanan." }
+        require(backupAccounts.all { it.id.isNotBlank() && it.host.isNotBlank() && it.port in 1..65535 }) { "Data akun pada backup tidak valid." }
+        require(backupTopics.all { it.id.isNotBlank() && it.name.isNotBlank() && it.baseTopic.isNotBlank() && backupAccounts.any { a -> a.id == it.accountId } }) { "Relasi atau data Topic Group pada backup tidak valid" }
+        require(backupComponents.all { it.id.isNotBlank() && backupTopics.any { t -> t.id == it.topicGroupId } }) { "Relasi atau data komponen pada backup tidak valid" }
+        require(backupPanels.all { it.id.isNotBlank() && backupComponents.any { c -> c.id == it.componentId } }) { "Relasi atau data panel pada backup tidak valid" }
+        require(backupAccounts.map { it.id }.distinct().size == backupAccounts.size && backupTopics.map { it.id }.distinct().size == backupTopics.size && backupComponents.map { it.id }.distinct().size == backupComponents.size && backupPanels.map { it.id }.distinct().size == backupPanels.size) { "Backup memiliki ID duplikat." }
         // Semua struktur dan relasi divalidasi sebelum database lama disentuh.
         // Tutup sesi aktif agar tidak ada client lama yang tetap memakai kredensial sebelum restore.
         mqtt.disconnectAll()

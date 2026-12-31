@@ -12,10 +12,30 @@ android {
         applicationId = "com.noviahome.multiesp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = providers.gradleProperty("releaseVersionCode").orElse("2").get().toInt()
+        versionName = providers.gradleProperty("releaseVersion").orElse("1.0.1").get()
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+    signingConfigs {
+        create("release") {
+            val keystorePath = System.getenv("N2_KEYSTORE_PATH")
+            if (!keystorePath.isNullOrBlank()) {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("N2_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("N2_KEY_ALIAS")
+                keyPassword = System.getenv("N2_KEY_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = false
+        }
+    }
     packaging {
         resources {
             excludes += setOf(
@@ -53,4 +73,5 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
     implementation("com.google.code.gson:gson:2.11.0")
+    testImplementation("junit:junit:4.13.2")
 }

@@ -19,9 +19,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.noviahome.multiesp.data.local.AppDatabase
-import com.noviahome.multiesp.data.repository.AppRepository
-import com.noviahome.multiesp.mqtt.MqttManager
 import com.noviahome.multiesp.ui.AppViewModel
 import com.noviahome.multiesp.ui.N2App
 import com.noviahome.multiesp.ui.theme.N2Theme
@@ -30,8 +27,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        val dao = AppDatabase.get(this).dao()
-        val repository = AppRepository(dao, MqttManager(dao))
+        val repository = (application as N2Application).repository
         val themePrefs = getSharedPreferences("n2_theme_preferences", MODE_PRIVATE)
         val initialTheme = themePrefs.getString("mode", "System")?.takeIf { it in setOf("System", "Light", "Dark") } ?: "System"
         val initialDark = themePrefs.getBoolean("dark", false)

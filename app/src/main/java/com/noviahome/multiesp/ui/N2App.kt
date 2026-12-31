@@ -1,7 +1,15 @@
 package com.noviahome.multiesp.ui
 
 import android.app.TimePickerDialog
+import android.app.DownloadManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.core.content.ContextCompat
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -42,6 +50,9 @@ import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.Dialog
 import androidx.navigation.compose.*
 import com.noviahome.multiesp.data.local.*
+import com.noviahome.multiesp.update.GithubRelease
+import com.noviahome.multiesp.update.GithubUpdateManager
+import com.noviahome.multiesp.BuildConfig
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.util.UUID
@@ -818,6 +829,53 @@ private fun SettingsScreen(vm: AppViewModel) {
     var notice by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<TopicGroupEntity?>(null) }
     var confirmReset by remember { mutableStateOf(false) }
+    var updateInfo by remember { mutableStateOf<GithubRelease?>(null) }
+    var updateMessage by remember { mutableStateOf("Belum diperiksa") }
+    var checkingUpdate by remember { mutableStateOf(false) }
+    var pendingDownloadId by remember { mutableStateOf<Long?>(null) }
+    val scope = rememberCoroutineScope()
+    val activeDownloadId by rememberUpdatedState(pendingDownloadId)
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(receiverContext: Context?, intent: Intent?) {
+                val completedId = intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) ?: -1L
+                if (activeDownloadId != null && completedId == activeDownloadId) {
+                    val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                    val cursor = manager.query(DownloadManager.Query().setFilterById(completedId))
+                    cursor.use {
+                        if (it != null && it.moveToFirst()) {
+                            val statusIndex = it.getColumnIndex(DownloadManager.COLUMN_STATUS)
+                            val status = if (statusIndex >= 0) it.getInt(statusIndex) else DownloadManager.STATUS_FAILED
+                            if (status == DownloadManager.STATUS_SUCCESSFUL) {
+                                if (android.os.Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
+                                    updateMessage = "APK selesai diunduh. Izinkan pemasangan dari sumber ini, lalu buka file N2-IOT di folder Download."
+                                    context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                } else {
+                                    val apkUri = manager.getUriForDownloadedFile(completedId)
+                                    if (apkUri != null) {
+                                        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                                            setDataAndType(apkUri, "application/vnd.android.package-archive")
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                        runCatching { context.startActivity(installIntent) }
+                                            .onSuccess { updateMessage = "APK siap dipasang melalui installer Android." }
+                                            .onFailure { updateMessage = "APK terunduh, tetapi installer tidak dapat dibuka: ${it.message}" }
+                                    } else updateMessage = "APK terunduh, tetapi URI file tidak tersedia. Periksa folder Download."
+                                }
+                            } else {
+                                val reasonIndex = it.getColumnIndex(DownloadManager.COLUMN_REASON)
+                                val reason = if (reasonIndex >= 0) it.getInt(reasonIndex) else -1
+                                updateMessage = "Unduhan gagal (kode $reason). Periksa koneksi lalu coba lagi."
+                            }
+                        }
+                    }
+                    pendingDownloadId = null
+                }
+            }
+        }
+        ContextCompat.registerReceiver(context, receiver, IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE), ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+    }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) vm.exportJson { json -> runCatching { context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(json) } }.onSuccess { notice = "Backup berhasil disimpan" }.onFailure { notice = "Gagal menyimpan: ${it.message}" } }
     }
@@ -833,6 +891,73 @@ private fun SettingsScreen(vm: AppViewModel) {
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text("Pengaturan", style = MaterialTheme.typography.headlineSmall)
+        Text("Pembaruan aplikasi", style = MaterialTheme.typography.titleMedium)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("N2 IOT · Versi ${BuildConfig.VERSION_NAME}", fontWeight = FontWeight.SemiBold)
+                        Text("Sumber: GitHub / ${GithubUpdateManager.REPOSITORY}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (checkingUpdate) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                }
+                Text(updateMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = {
+                            checkingUpdate = true
+                            updateMessage = "Memeriksa GitHub Release..."
+                            scope.launch {
+                                runCatching { GithubUpdateManager.checkLatest() }
+                                    .onSuccess { release ->
+                                        updateInfo = release
+                                        updateMessage = if (GithubUpdateManager.isNewer(release.tagName, BuildConfig.VERSION_NAME)) {
+                                            if (release.apkUrl == null) "Versi ${release.tagName} tersedia, tetapi APK belum dilampirkan pada Release."
+                                            else "Pembaruan tersedia: ${release.tagName}"
+                                        } else "Aplikasi sudah menggunakan versi terbaru (${BuildConfig.VERSION_NAME})."
+                                    }
+                                    .onFailure { updateMessage = "Pemeriksaan gagal: ${it.message ?: "Periksa koneksi internet."}" }
+                                checkingUpdate = false
+                            }
+                        },
+                        enabled = !checkingUpdate,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(10.dp)
+                    ) { Text("Periksa update") }
+                    if (updateInfo != null) {
+                        OutlinedButton(onClick = {
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(updateInfo!!.releaseUrl))) }
+                                .onFailure { updateMessage = "Tidak dapat membuka halaman GitHub: ${it.message}" }
+                        }, shape = RoundedCornerShape(10.dp)) { Text("Release") }
+                    }
+                }
+                val release = updateInfo
+                if (release != null) {
+                    Text("${release.releaseName} · ${release.tagName}", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                    if (release.publishedAt.isNotBlank()) Text("Rilis: ${release.publishedAt.take(10)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(release.notes.take(1200), style = MaterialTheme.typography.bodySmall, maxLines = 8, overflow = TextOverflow.Ellipsis)
+                    if (GithubUpdateManager.isNewer(release.tagName, BuildConfig.VERSION_NAME) && release.apkUrl != null) {
+                        Button(
+                            onClick = {
+                                runCatching { GithubUpdateManager.enqueueApkDownload(context, release) }
+                                    .onSuccess { id -> pendingDownloadId = id; updateMessage = "Unduhan dimulai. Notifikasi Android akan menunjukkan progres." }
+                                    .onFailure { updateMessage = "Tidak dapat memulai unduhan: ${it.message}" }
+                            },
+                            enabled = pendingDownloadId == null,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp)
+                        ) { Text("Unduh & pasang pembaruan") }
+                    }
+                }
+                Text("Pembaruan hanya diambil dari GitHub Release resmi. Android tetap meminta persetujuan sebelum memasang APK.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Text("Tampilan", style = MaterialTheme.typography.titleMedium)
         Text("Mode tema", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

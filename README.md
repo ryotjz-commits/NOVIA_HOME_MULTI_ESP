@@ -32,3 +32,8 @@ Firmware saat ini menerima command JSON untuk `relay`, `timer`, dan `schedule`. 
 
 ## Batasan verifikasi
 ZIP source telah diperiksa dan dikoreksi. Build APK penuh dan uji komunikasi broker/perangkat fisik belum dijalankan pada lingkungan ini.
+
+
+## Pembaruan aplikasi
+
+Aplikasi dapat memeriksa GitHub Release terbaru melalui **Pengaturan → Pembaruan aplikasi**. Untuk menerbitkan APK update, ikuti panduan [UPDATE-GITHUB-RELEASE.md](UPDATE-GITHUB-RELEASE.md). Rilis harus memakai tag `vMAJOR.MINOR.PATCH` dan keystore Android release yang sama untuk setiap versi.

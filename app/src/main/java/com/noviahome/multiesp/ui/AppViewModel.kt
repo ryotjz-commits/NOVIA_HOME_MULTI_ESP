@@ -49,17 +49,19 @@ class AppViewModel(
     val cardTextScale = MutableStateFlow(initialCardTextScale.coerceIn(0.80f, 1.30f))
     init {
         viewModelScope.launch {
-            repo.resetStaleConnectionStatuses()
+            // Status koneksi selalu diperbarui oleh connect(); jangan reset status
+            // database saat Activity dibuat ulang karena MQTT manager hidup di Application.
             repo.seedIfEmpty()
             // Reconnect every saved broker whenever the user opens/restarts the app.
             // Starting from an Activity is allowed by Android foreground-service rules.
             val savedAccounts = runCatching { repo.allAccounts() }.getOrDefault(emptyList())
-            if (savedAccounts.isNotEmpty()) {
+            val accountsNeedingConnection = savedAccounts.filterNot { repo.mqtt.isConnected(it.id) }
+            if (accountsNeedingConnection.isNotEmpty()) {
                 runCatching {
                     val intent = Intent(appContext, MqttForegroundService::class.java)
                     ContextCompat.startForegroundService(appContext, intent)
                 }
-                savedAccounts.forEach { account ->
+                accountsNeedingConnection.forEach { account ->
                     runCatching { repo.mqtt.connect(account) }
                 }
             }

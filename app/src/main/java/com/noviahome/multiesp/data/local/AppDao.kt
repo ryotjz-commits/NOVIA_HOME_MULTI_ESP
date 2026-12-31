@@ -52,6 +52,7 @@ interface AppDao {
     @Insert suspend fun addLog(item: MqttLogEntity)
     @Query("SELECT * FROM mqtt_logs ORDER BY timestamp DESC LIMIT 500") fun logs(): Flow<List<MqttLogEntity>>
     @Query("DELETE FROM mqtt_logs") suspend fun clearLogs()
+    @Query("DELETE FROM mqtt_logs WHERE id NOT IN (SELECT id FROM mqtt_logs ORDER BY timestamp DESC, id DESC LIMIT 2000)") suspend fun pruneLogs()
 
     /** Replace imported data atomically so a failed restore never leaves a half-empty database. */
     @Transaction
