@@ -832,7 +832,7 @@ private fun SettingsScreen(vm: AppViewModel) {
     var updateInfo by remember { mutableStateOf<GithubRelease?>(null) }
     var updateMessage by remember { mutableStateOf("Belum diperiksa") }
     var checkingUpdate by remember { mutableStateOf(false) }
-    var pendingDownloadId by remember { mutableStateOf<Long?>(null) }
+    var pendingDownloadId by remember { mutableStateOf(GithubUpdateManager.pendingDownloadId(context)) }
     val scope = rememberCoroutineScope()
     val activeDownloadId by rememberUpdatedState(pendingDownloadId)
 
@@ -857,6 +857,51 @@ private fun SettingsScreen(vm: AppViewModel) {
     LaunchedEffect(Unit) {
         if (updateInfo == null) refreshLatestRelease()
     }
+    // Recover a DownloadManager task that completed while this screen/process was absent.
+    LaunchedEffect(Unit) {
+        val savedId = GithubUpdateManager.pendingDownloadId(context) ?: return@LaunchedEffect
+        val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val cursor = manager.query(DownloadManager.Query().setFilterById(savedId))
+        cursor.use {
+            if (it != null && it.moveToFirst()) {
+                val statusColumn = it.getColumnIndex(DownloadManager.COLUMN_STATUS)
+                val status = if (statusColumn >= 0) it.getInt(statusColumn) else DownloadManager.STATUS_FAILED
+                if (status == DownloadManager.STATUS_SUCCESSFUL) {
+                    val apkUri = manager.getUriForDownloadedFile(savedId)
+                    if (apkUri != null) {
+                        runCatching {
+                            GithubUpdateManager.verifyDownloadedApk(context, apkUri, GithubUpdateManager.pendingExpectedSha256(context))
+                        }.onSuccess {
+                            if (android.os.Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
+                                updateMessage = "APK terverifikasi. Izinkan pemasangan dari sumber ini untuk melanjutkan."
+                                context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            } else {
+                                val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(apkUri, "application/vnd.android.package-archive")
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                context.startActivity(installIntent)
+                                updateMessage = "Checksum cocok. Installer Android dibuka."
+                            }
+                            GithubUpdateManager.clearPendingDownload(context)
+                            pendingDownloadId = null
+                        }.onFailure {
+                            updateMessage = "Unduhan sebelumnya ditolak: ${it.message}"
+                            GithubUpdateManager.clearPendingDownload(context)
+                            pendingDownloadId = null
+                        }
+                    }
+                } else if (status == DownloadManager.STATUS_FAILED) {
+                    updateMessage = "Unduhan sebelumnya gagal. Silakan mulai unduhan kembali."
+                    GithubUpdateManager.clearPendingDownload(context)
+                    pendingDownloadId = null
+                }
+            } else {
+                GithubUpdateManager.clearPendingDownload(context)
+                pendingDownloadId = null
+            }
+        }
+    }
 
     DisposableEffect(context) {
         val receiver = object : BroadcastReceiver() {
@@ -870,25 +915,25 @@ private fun SettingsScreen(vm: AppViewModel) {
                             val statusIndex = it.getColumnIndex(DownloadManager.COLUMN_STATUS)
                             val status = if (statusIndex >= 0) it.getInt(statusIndex) else DownloadManager.STATUS_FAILED
                             if (status == DownloadManager.STATUS_SUCCESSFUL) {
-                                if (android.os.Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
-                                    updateMessage = "APK selesai diunduh. Izinkan pemasangan dari sumber ini, lalu buka file N2-IOT di folder Download."
-                                    context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                                } else {
-                                    val apkUri = manager.getUriForDownloadedFile(completedId)
-                                    if (apkUri != null) {
-                                        val expectedDigest = updateInfo?.apkSha256
-                                        val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                                            setDataAndType(apkUri, "application/vnd.android.package-archive")
-                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                                val apkUri = manager.getUriForDownloadedFile(completedId)
+                                if (apkUri != null) {
+                                    val expectedDigest = GithubUpdateManager.pendingExpectedSha256(context)
+                                    runCatching { GithubUpdateManager.verifyDownloadedApk(context, apkUri, expectedDigest) }
+                                        .onSuccess {
+                                            if (android.os.Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
+                                                updateMessage = "APK terverifikasi. Izinkan pemasangan dari sumber ini untuk melanjutkan."
+                                                context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                            } else {
+                                                val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                                                    setDataAndType(apkUri, "application/vnd.android.package-archive")
+                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                }
+                                                context.startActivity(installIntent)
+                                                updateMessage = "Checksum SHA-256 cocok. Installer Android dibuka."
+                                            }
                                         }
-                                        runCatching {
-                                            GithubUpdateManager.verifyDownloadedApk(context, apkUri, expectedDigest)
-                                            context.startActivity(installIntent)
-                                        }
-                                            .onSuccess { updateMessage = "Checksum SHA-256 cocok. APK siap dipasang melalui installer Android." }
-                                            .onFailure { updateMessage = "APK tidak dipasang: ${it.message}" }
-                                    } else updateMessage = "APK terunduh, tetapi URI file tidak tersedia. Periksa folder Download."
-                                }
+                                        .onFailure { updateMessage = "APK tidak dipasang: ${it.message}" }
+                                } else updateMessage = "APK terunduh, tetapi URI file tidak tersedia. Periksa folder Download."
                             } else {
                                 val reasonIndex = it.getColumnIndex(DownloadManager.COLUMN_REASON)
                                 val reason = if (reasonIndex >= 0) it.getInt(reasonIndex) else -1
@@ -896,6 +941,7 @@ private fun SettingsScreen(vm: AppViewModel) {
                             }
                         }
                     }
+                    GithubUpdateManager.clearPendingDownload(context)
                     pendingDownloadId = null
                 }
             }
@@ -950,14 +996,18 @@ private fun SettingsScreen(vm: AppViewModel) {
                 }
                 val release = updateInfo
                 if (release != null) {
-                    Text("${release.releaseName} · ${release.tagName}", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                    Text(release.releaseName.ifBlank { "NOVIA HOME ${release.tagName}" }, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
                     if (release.publishedAt.isNotBlank()) Text("Rilis: ${release.publishedAt.take(10)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(release.notes.take(1200), style = MaterialTheme.typography.bodySmall, maxLines = 8, overflow = TextOverflow.Ellipsis)
+                    Text(GithubUpdateManager.cleanReleaseNotes(release.notes).take(1200), style = MaterialTheme.typography.bodySmall, maxLines = 8, overflow = TextOverflow.Ellipsis)
                     if (GithubUpdateManager.isNewer(release.tagName, BuildConfig.VERSION_NAME) && release.apkUrl != null && release.apkSha256 != null) {
                         Button(
                             onClick = {
                                 runCatching { GithubUpdateManager.enqueueApkDownload(context, release) }
-                                    .onSuccess { id -> pendingDownloadId = id; updateMessage = "Unduhan dimulai. Notifikasi Android akan menunjukkan progres." }
+                                    .onSuccess { id ->
+                                        runCatching { GithubUpdateManager.savePendingDownload(context, id, release.apkSha256!!) }
+                                            .onSuccess { pendingDownloadId = id; updateMessage = "Unduhan dimulai. ID unduhan disimpan agar dapat dipulihkan." }
+                                            .onFailure { updateMessage = "Unduhan berjalan, tetapi status tidak dapat disimpan: ${it.message}" }
+                                    }
                                     .onFailure { updateMessage = "Tidak dapat memulai unduhan: ${it.message}" }
                             },
                             enabled = pendingDownloadId == null,

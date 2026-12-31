@@ -23,6 +23,39 @@ data class GithubRelease(
 
 /** Pemeriksa rilis resmi GitHub. Tidak memerlukan token untuk repository publik. */
 object GithubUpdateManager {
+    private const val PREFS = "n2_update_state_v1"
+    private const val KEY_DOWNLOAD_ID = "download_id"
+    private const val KEY_EXPECTED_SHA256 = "expected_sha256"
+
+    /** Persist download identity so a recreated Activity can still verify the completed APK. */
+    fun savePendingDownload(context: Context, id: Long, expectedSha256: String) {
+        require(id > 0) { "ID unduhan tidak valid." }
+        require(expectedSha256.matches(Regex("[a-fA-F0-9]{64}"))) { "SHA-256 tidak valid." }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putLong(KEY_DOWNLOAD_ID, id)
+            .putString(KEY_EXPECTED_SHA256, expectedSha256.lowercase())
+            .apply()
+    }
+
+    fun pendingDownloadId(context: Context): Long? = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        .getLong(KEY_DOWNLOAD_ID, -1L).takeIf { it > 0 }
+
+    fun pendingExpectedSha256(context: Context): String? = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        .getString(KEY_EXPECTED_SHA256, null)
+
+    fun clearPendingDownload(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .remove(KEY_DOWNLOAD_ID).remove(KEY_EXPECTED_SHA256).apply()
+    }
+
+    /** Basic safe presentation cleanup for GitHub's Markdown release notes. */
+    fun cleanReleaseNotes(markdown: String): String = markdown
+        .replace(Regex("(?m)^#{1,6}\\s*"), "")
+        .replace(Regex("\\[([^]]+)]\\((https?://[^)]+)\\)"), "${'$'}1 — ${'$'}2")
+        .replace(Regex("\\*\\*(.*?)\\*\\*"), "${'$'}1")
+        .replace(Regex("(?m)^[-*]\\s+"), "• ")
+        .trim()
+
     const val OWNER = "ryotjz-commits"
     const val REPOSITORY = "NOVIA_HOME_MULTI_ESP"
     private const val RELEASE_API = "https://api.github.com/repos/$OWNER/$REPOSITORY/releases/latest"
