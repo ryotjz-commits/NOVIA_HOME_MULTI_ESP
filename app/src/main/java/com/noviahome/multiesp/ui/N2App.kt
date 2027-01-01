@@ -8,7 +8,10 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
 import android.provider.Settings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.BackHandler
 import androidx.core.content.ContextCompat
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -43,6 +46,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,9 +75,9 @@ fun N2App(vm: AppViewModel) {
     val currentRoute = nav.currentBackStackEntryAsState().value?.destination?.route ?: "dashboard"
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
-    val routes = listOf("dashboard", "monitoring", "accounts", "logs", "settings")
-    val labels = listOf("Dashboard", "Monitoring", "Akun MQTT", "Log Aktivitas", "Pengaturan")
-    val icons = listOf(Icons.Default.Dashboard, Icons.Default.MonitorHeart, Icons.Default.Cloud, Icons.Default.Terminal, Icons.Default.Settings)
+    val routes = listOf("dashboard", "monitoring", "accounts", "logs", "local", "settings")
+    val labels = listOf("Dashboard", "Monitoring", "Akun MQTT", "Log Aktivitas", "Lokal", "Pengaturan")
+    val icons = listOf(Icons.Default.Dashboard, Icons.Default.MonitorHeart, Icons.Default.Cloud, Icons.Default.Terminal, Icons.Default.Wifi, Icons.Default.Settings)
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -145,11 +149,73 @@ fun N2App(vm: AppViewModel) {
                 composable("monitoring") { MonitoringScreen(vm.components.collectAsState().value, accounts, values) }
                 composable("accounts") { AccountsScreen(accounts, vm.topics.collectAsState().value, vm) }
                 composable("logs") { LogsScreen(logs, vm) }
+                composable("local") { LocalWebViewScreen() }
                 composable("settings") { SettingsScreen(vm) }
             }
         }
     }
     if (showEditor) ComponentEditorDialog(accounts, vm.topics.collectAsState().value, selectedComponent, onDuplicate = { selectedComponent?.let { vm.cloneComponent(it.id) }; showEditor = false; selectedComponent = null }, onDismiss = { showEditor = false; selectedComponent = null }, onSave = { component, add, size -> vm.saveComponent(component, add, size); showEditor = false; selectedComponent = null })
+}
+
+
+@Composable
+private fun LocalWebViewScreen() {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("n2_local_webview", Context.MODE_PRIVATE) }
+    var ipAddress by remember { mutableStateOf(prefs.getString("last_ip", "") ?: "") }
+    var activeUrl by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var webView by remember { mutableStateOf<WebView?>(null) }
+    BackHandler(enabled = activeUrl != null && webView?.canGoBack() == true) { webView?.goBack() }
+
+    fun connect() {
+        val host = ipAddress.trim().removePrefix("http://").removePrefix("https://").trimEnd('/')
+        val valid = host.matches(Regex("^(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])(?::[0-9]{1,5})?$"))
+        if (!valid) { error = "Masukkan alamat IPv4 yang valid, contoh 192.168.0.2"; return }
+        val url = "http://$host"
+        prefs.edit().putString("last_ip", host).apply()
+        error = null
+        activeUrl = url
+        webView?.loadUrl(url)
+    }
+
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Kontrol perangkat melalui jaringan lokal.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedTextField(
+            value = ipAddress, onValueChange = { ipAddress = it; error = null },
+            modifier = Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text("IP ESP32 / ESP8266") },
+            placeholder = { Text("Contoh: 192.168.0.2") },
+            leadingIcon = { Icon(Icons.Default.Router, contentDescription = null) },
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri)
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = { connect() }, modifier = Modifier.weight(1f)) { Icon(Icons.Default.Link, null); Spacer(Modifier.width(8.dp)); Text("Hubungkan") }
+            OutlinedButton(onClick = { webView?.reload() }, enabled = activeUrl != null) { Icon(Icons.Default.Refresh, "Muat ulang") }
+        }
+        if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        if (activeUrl == null) {
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Default.Wifi, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(42.dp))
+                    Text("Masukkan IP perangkat untuk membuka dashboard lokal.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        } else {
+            AndroidView(
+                modifier = Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(16.dp)),
+                factory = { ctx -> WebView(ctx).apply {
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.loadsImagesAutomatically = true
+                    webViewClient = WebViewClient()
+                    webView = this
+                    loadUrl(activeUrl!!)
+                } },
+                update = { view -> webView = view }
+            )
+        }
+    }
 }
 
 private fun Modifier.drawBehindBorderTop(color: Color) = this.drawBehind {
