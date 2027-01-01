@@ -81,7 +81,8 @@ fun N2App(vm: AppViewModel) {
 
     ModalNavigationDrawer(
         drawerState = drawerState,
-        gesturesEnabled = true,
+        // Jangan buka drawer dengan gesture saat halaman lokal aktif; swipe dipakai WebView untuk scroll.
+        gesturesEnabled = currentRoute != "local",
         drawerContent = {
             ModalDrawerSheet(modifier = Modifier.widthIn(min = 250.dp, max = 310.dp)) {
                 Column(Modifier.fillMaxWidth().padding(20.dp)) {
@@ -110,20 +111,23 @@ fun N2App(vm: AppViewModel) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
-                CenterAlignedTopAppBar(
-                    title = { Text(labels.getOrElse(routes.indexOf(currentRoute)) { "NOVIA HOME" }, fontWeight = FontWeight.SemiBold) },
-                    navigationIcon = { IconButton(onClick = { scope.launch { drawerState.open() } }) { Icon(Icons.Default.Menu, "Buka sidebar") } },
-                    actions = {
-                        IconButton(onClick = {
-                            val currentlyDark = vm.themeMode.value == "Dark" || (vm.themeMode.value == "System" && vm.darkMode.value)
-                            val nextDark = !currentlyDark
-                            vm.darkMode.value = nextDark
-                            vm.themeMode.value = if (nextDark) "Dark" else "Light"
-                        }) {
-                            Icon(if (vm.themeMode.value == "Dark" || (vm.themeMode.value == "System" && vm.darkMode.value)) Icons.Default.LightMode else Icons.Default.DarkMode, "Ganti tema")
+                // WebView lokal memakai seluruh area aplikasi tanpa toolbar/sidebar APK.
+                if (currentRoute != "local") {
+                    CenterAlignedTopAppBar(
+                        title = { Text(labels.getOrElse(routes.indexOf(currentRoute)) { "NOVIA HOME" }, fontWeight = FontWeight.SemiBold) },
+                        navigationIcon = { IconButton(onClick = { scope.launch { drawerState.open() } }) { Icon(Icons.Default.Menu, "Buka sidebar") } },
+                        actions = {
+                            IconButton(onClick = {
+                                val currentlyDark = vm.themeMode.value == "Dark" || (vm.themeMode.value == "System" && vm.darkMode.value)
+                                val nextDark = !currentlyDark
+                                vm.darkMode.value = nextDark
+                                vm.themeMode.value = if (nextDark) "Dark" else "Light"
+                            }) {
+                                Icon(if (vm.themeMode.value == "Dark" || (vm.themeMode.value == "System" && vm.darkMode.value)) Icons.Default.LightMode else Icons.Default.DarkMode, "Ganti tema")
+                            }
                         }
-                    }
-                )
+                    )
+                }
             },
             floatingActionButton = {
                 AnimatedVisibility(visible = currentRoute == "dashboard" && fabVisible, enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
@@ -149,7 +153,7 @@ fun N2App(vm: AppViewModel) {
                 composable("monitoring") { MonitoringScreen(vm.components.collectAsState().value, accounts, values) }
                 composable("accounts") { AccountsScreen(accounts, vm.topics.collectAsState().value, vm) }
                 composable("logs") { LogsScreen(logs, vm) }
-                composable("local") { LocalWebViewScreen() }
+                composable("local") { LocalWebViewScreen(onExit = { nav.popBackStack() }) }
                 composable("settings") { SettingsScreen(vm) }
             }
         }
@@ -159,14 +163,19 @@ fun N2App(vm: AppViewModel) {
 
 
 @Composable
-private fun LocalWebViewScreen() {
+private fun LocalWebViewScreen(onExit: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("n2_local_webview", Context.MODE_PRIVATE) }
     var ipAddress by remember { mutableStateOf(prefs.getString("last_ip", "") ?: "") }
     var activeUrl by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var webView by remember { mutableStateOf<WebView?>(null) }
-    BackHandler(enabled = activeUrl != null && webView?.canGoBack() == true) { webView?.goBack() }
+
+    // Satu tombol kembali keluar dari WebView dan kembali ke halaman APK sebelumnya.
+    BackHandler(enabled = activeUrl != null) {
+        webView?.stopLoading()
+        onExit()
+    }
 
     fun connect() {
         val host = ipAddress.trim().removePrefix("http://").removePrefix("https://").trimEnd('/')
@@ -176,44 +185,63 @@ private fun LocalWebViewScreen() {
         prefs.edit().putString("last_ip", host).apply()
         error = null
         activeUrl = url
-        webView?.loadUrl(url)
     }
 
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Kontrol perangkat melalui jaringan lokal.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedTextField(
-            value = ipAddress, onValueChange = { ipAddress = it; error = null },
-            modifier = Modifier.fillMaxWidth(), singleLine = true,
-            label = { Text("IP ESP32 / ESP8266") },
-            placeholder = { Text("Contoh: 192.168.0.2") },
-            leadingIcon = { Icon(Icons.Default.Router, contentDescription = null) },
-            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri)
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            Button(onClick = { connect() }, modifier = Modifier.weight(1f)) { Icon(Icons.Default.Link, null); Spacer(Modifier.width(8.dp)); Text("Hubungkan") }
-            OutlinedButton(onClick = { webView?.reload() }, enabled = activeUrl != null) { Icon(Icons.Default.Refresh, "Muat ulang") }
-        }
-        if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-        if (activeUrl == null) {
+    if (activeUrl == null) {
+        Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Kontrol perangkat melalui jaringan lokal.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedTextField(
+                value = ipAddress, onValueChange = { ipAddress = it; error = null },
+                modifier = Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text("IP ESP32 / ESP8266") },
+                placeholder = { Text("Contoh: 192.168.0.2") },
+                leadingIcon = { Icon(Icons.Default.Router, contentDescription = null) },
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri)
+            )
+            Button(onClick = { connect() }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.Link, null); Spacer(Modifier.width(8.dp)); Text("Hubungkan")
+            }
+            if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Default.Wifi, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(42.dp))
                     Text("Masukkan IP perangkat untuk membuka dashboard lokal.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-        } else {
+        }
+    } else {
+        // Full area WebView: tidak ada padding, header, refresh, atau drawer yang menangkap swipe.
+        Box(Modifier.fillMaxSize()) {
             AndroidView(
-                modifier = Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(16.dp)),
+                modifier = Modifier.fillMaxSize(),
                 factory = { ctx -> WebView(ctx).apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     settings.loadsImagesAutomatically = true
+                    settings.useWideViewPort = true
+                    settings.loadWithOverviewMode = true
+                    isVerticalScrollBarEnabled = true
+                    isHorizontalScrollBarEnabled = true
                     webViewClient = WebViewClient()
                     webView = this
                     loadUrl(activeUrl!!)
                 } },
                 update = { view -> webView = view }
             )
+            // Kontrol tunggal untuk keluar dari tampilan lokal dan kembali ke APK.
+            Surface(
+                modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                shadowElevation = 4.dp
+            ) {
+                IconButton(onClick = {
+                    webView?.stopLoading()
+                    onExit()
+                }) {
+                    Icon(Icons.Default.ArrowBack, contentDescription = "Kembali ke aplikasi")
+                }
+            }
         }
     }
 }
