@@ -7,6 +7,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.provider.Settings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -69,6 +72,10 @@ fun N2App(vm: AppViewModel) {
     val panels by vm.dashboard.collectAsState()
     val logs by vm.logs.collectAsState()
     val values by vm.values.collectAsState()
+    val topics by vm.topics.collectAsState()
+    val components by vm.components.collectAsState()
+    val deviceLastSeen by vm.deviceLastSeen.collectAsState()
+    val phoneNetworkConnected by rememberPhoneNetworkConnection()
     var showEditor by remember { mutableStateOf(false) }
     var selectedComponent by remember { mutableStateOf<ComponentEntity?>(null) }
     var fabVisible by remember { mutableStateOf(false) }
@@ -142,25 +149,125 @@ fun N2App(vm: AppViewModel) {
                 }
             }
         ) { padding ->
-            NavHost(navController = nav, startDestination = "dashboard", modifier = Modifier.padding(padding)) {
-                composable("dashboard") {
-                    DashboardScreen(accounts, panels, values, vm,
-                        onAdd = { showEditor = true },
-                        onEdit = { id -> vm.loadComponent(id) { selectedComponent = it; if (it != null) showEditor = true } },
-                        onScrollActive = { fabVisible = it }
+            Column(Modifier.fillMaxSize().padding(padding)) {
+                // Ringkasan tiga lapis koneksi: jaringan HP/APK, broker MQTT, dan perangkat ESP.
+                // Disembunyikan pada mode WebView agar dashboard lokal tetap benar-benar penuh.
+                if (currentRoute != "local") {
+                    ConnectionStatusBar(
+                        phoneOnline = phoneNetworkConnected,
+                        mqttOnline = accounts.any { it.status.equals("CONNECTED", true) },
+                        devices = topics.mapNotNull { topic ->
+                            val base = topic.baseTopic.trim().trim('/')
+                            val hasStateSubscription = components.any { component ->
+                                component.topicGroupId == topic.id && component.subscribeTopic.contains("/state/")
+                            }
+                            if (!hasStateSubscription) null else {
+                                val key = topic.accountId + "|" + base
+                                DeviceStatus(topic.name.ifBlank { base.substringAfterLast('/') }, deviceLastSeen[key] ?: 0L, true)
+                            }
+                        }.distinctBy { it.name },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp)
                     )
                 }
-                composable("monitoring") { MonitoringScreen(vm.components.collectAsState().value, accounts, values) }
-                composable("accounts") { AccountsScreen(accounts, vm.topics.collectAsState().value, vm) }
-                composable("logs") { LogsScreen(logs, vm) }
-                composable("local") { LocalWebViewScreen(onExit = { nav.popBackStack() }) }
-                composable("settings") { SettingsScreen(vm) }
+                NavHost(navController = nav, startDestination = "dashboard", modifier = Modifier.weight(1f)) {
+                    composable("dashboard") {
+                        DashboardScreen(accounts, panels, values, vm,
+                            onAdd = { showEditor = true },
+                            onEdit = { id -> vm.loadComponent(id) { selectedComponent = it; if (it != null) showEditor = true } },
+                            onScrollActive = { fabVisible = it }
+                        )
+                    }
+                    composable("monitoring") { MonitoringScreen(components, accounts, values) }
+                    composable("accounts") { AccountsScreen(accounts, topics, vm) }
+                    composable("logs") { LogsScreen(logs, vm) }
+                    composable("local") { LocalWebViewScreen(onExit = { nav.popBackStack() }) }
+                    composable("settings") { SettingsScreen(vm) }
+                }
             }
         }
     }
     if (showEditor) ComponentEditorDialog(accounts, vm.topics.collectAsState().value, selectedComponent, onDuplicate = { selectedComponent?.let { vm.cloneComponent(it.id) }; showEditor = false; selectedComponent = null }, onDismiss = { showEditor = false; selectedComponent = null }, onSave = { component, add, size -> vm.saveComponent(component, add, size); showEditor = false; selectedComponent = null })
 }
 
+
+private data class DeviceStatus(val name: String, val lastSeen: Long, val hasStateSubscription: Boolean)
+
+@Composable
+private fun rememberPhoneNetworkConnection(): State<Boolean> {
+    val context = LocalContext.current
+    val connected = remember { mutableStateOf(false) }
+    DisposableEffect(context) {
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        fun update() {
+            val network = manager.activeNetwork
+            val capabilities = network?.let { manager.getNetworkCapabilities(it) }
+            connected.value = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+        }
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { update() }
+            override fun onLost(network: Network) { update() }
+            override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) { update() }
+        }
+        update()
+        runCatching { manager.registerDefaultNetworkCallback(callback) }
+        onDispose { runCatching { manager.unregisterNetworkCallback(callback) } }
+    }
+    return connected
+}
+
+@Composable
+private fun ConnectionStatusBar(
+    phoneOnline: Boolean,
+    mqttOnline: Boolean,
+    devices: List<DeviceStatus>,
+    modifier: Modifier = Modifier
+) {
+    var clock by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) { kotlinx.coroutines.delay(5_000L); clock = System.currentTimeMillis() }
+    }
+    val onlineDevices = devices.count { it.hasStateSubscription && it.lastSeen > 0L && clock - it.lastSeen <= 150_000L }
+    val espColor = when {
+        devices.isEmpty() -> MaterialTheme.colorScheme.onSurfaceVariant
+        onlineDevices == devices.size -> Color(0xFF16865B)
+        onlineDevices > 0 -> Color(0xFFB7791F)
+        else -> MaterialTheme.colorScheme.error
+    }
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+        ConnectionPill("APK", if (phoneOnline) "Online" else "Offline", if (phoneOnline) Color(0xFF16865B) else MaterialTheme.colorScheme.error, Icons.Default.Smartphone, Modifier.weight(1f))
+        ConnectionPill("MQTT", if (mqttOnline) "Online" else "Offline", if (mqttOnline) Color(0xFF16865B) else MaterialTheme.colorScheme.error, Icons.Default.Cloud, Modifier.weight(1f))
+        val espLabel = when {
+            devices.isEmpty() -> "Belum ada"
+            onlineDevices == devices.size -> if (devices.size == 1) "Online" else "$onlineDevices/${devices.size}"
+            onlineDevices > 0 -> "$onlineDevices/${devices.size}"
+            else -> "Offline"
+        }
+        ConnectionPill("ESP", espLabel, espColor, Icons.Default.Memory, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun ConnectionPill(label: String, status: String, color: Color, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(11.dp),
+        color = color.copy(alpha = 0.09f),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.22f))
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(icon, contentDescription = "$label $status", tint = color, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(4.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                Text(status, style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
 
 @Composable
 private fun LocalWebViewScreen(onExit: () -> Unit) {

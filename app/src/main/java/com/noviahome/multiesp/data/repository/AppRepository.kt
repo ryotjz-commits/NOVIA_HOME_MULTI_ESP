@@ -26,6 +26,10 @@ class AppRepository(private val dao: AppDao, val mqtt: MqttManager, private val 
     val logs = dao.logs()
     private val _values = MutableStateFlow<Map<String, String>>(emptyMap())
     val values = _values.asStateFlow()
+    // Waktu pesan state MQTT terakhir per perangkat (accountId|baseTopic).
+    // Ini dipakai sebagai heartbeat visual; cache nilai dashboard lama tidak dianggap online.
+    private val _deviceLastSeen = MutableStateFlow<Map<String, Long>>(emptyMap())
+    val deviceLastSeen = _deviceLastSeen.asStateFlow()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val cachedValuesKey = stringPreferencesKey("latest_component_values_v1")
@@ -49,6 +53,14 @@ class AppRepository(private val dao: AppDao, val mqtt: MqttManager, private val 
             }
             var incomingCount = 0
             mqtt.incoming.collect { message ->
+                // Setiap laporan state dari firmware memperbarui heartbeat perangkat.
+                // Firmware N2 menerbitkan state berkala; lebih dari 150 detik tanpa laporan dianggap offline.
+                val stateMarker = "/state/"
+                val stateIndex = message.topic.indexOf(stateMarker)
+                if (stateIndex > 0) {
+                    val deviceBase = message.topic.substring(0, stateIndex)
+                    _deviceLastSeen.update { it + ((message.accountId + "|" + deviceBase) to System.currentTimeMillis()) }
+                }
                 // Satu pesan rusak atau kegagalan SQLite tidak boleh mematikan collector
                 // permanen; pesan berikutnya tetap harus dapat memperbarui dashboard.
                 try {

@@ -41,6 +41,7 @@ class AppViewModel(
     val components = repo.components.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val logs = repo.logs.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val values = repo.values
+    val deviceLastSeen = repo.deviceLastSeen
     val darkMode = MutableStateFlow(initialDarkMode)
     val themeMode = MutableStateFlow(initialThemeMode)
     val accent = MutableStateFlow(initialAccent)
