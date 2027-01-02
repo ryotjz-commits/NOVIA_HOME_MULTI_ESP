@@ -233,39 +233,43 @@ private fun ConnectionStatusBar(
         onlineDevices > 0 -> Color(0xFFB7791F)
         else -> MaterialTheme.colorScheme.error
     }
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-        ConnectionPill("APK", if (phoneOnline) "Online" else "Offline", if (phoneOnline) Color(0xFF16865B) else MaterialTheme.colorScheme.error, Icons.Default.Smartphone, Modifier.weight(1f))
-        ConnectionPill("MQTT", if (mqttOnline) "Online" else "Offline", if (mqttOnline) Color(0xFF16865B) else MaterialTheme.colorScheme.error, Icons.Default.Cloud, Modifier.weight(1f))
-        val espLabel = when {
-            devices.isEmpty() -> "Belum ada"
-            onlineDevices == devices.size -> if (devices.size == 1) "Online" else "$onlineDevices/${devices.size}"
-            onlineDevices > 0 -> "$onlineDevices/${devices.size}"
-            else -> "Offline"
-        }
-        ConnectionPill("ESP", espLabel, espColor, Icons.Default.Memory, Modifier.weight(1f))
+    val espStatus = when {
+        devices.isEmpty() -> "—"
+        onlineDevices == devices.size -> if (devices.size == 1) "ON" else "$onlineDevices/${devices.size}"
+        onlineDevices > 0 -> "$onlineDevices/${devices.size}"
+        else -> "OFF"
+    }
+
+    // Compact single-line status in the header area: keeps more vertical room for page content.
+    Row(
+        modifier = modifier.height(27.dp).padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        CompactConnectionIndicator("APK", if (phoneOnline) "ON" else "OFF", if (phoneOnline) Color(0xFF16865B) else MaterialTheme.colorScheme.error, Icons.Default.Smartphone, Modifier.weight(1f))
+        CompactConnectionIndicator("MQTT", if (mqttOnline) "ON" else "OFF", if (mqttOnline) Color(0xFF16865B) else MaterialTheme.colorScheme.error, Icons.Default.Cloud, Modifier.weight(1f))
+        CompactConnectionIndicator("ESP", espStatus, espColor, Icons.Default.Memory, Modifier.weight(1f))
     }
 }
 
 @Composable
-private fun ConnectionPill(label: String, status: String, color: Color, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier) {
-    Surface(
+private fun CompactConnectionIndicator(
+    label: String,
+    status: String,
+    color: Color,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    modifier: Modifier = Modifier
+) {
+    Row(
         modifier = modifier,
-        shape = RoundedCornerShape(11.dp),
-        color = color.copy(alpha = 0.09f),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.22f))
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Icon(icon, contentDescription = "$label $status", tint = color, modifier = Modifier.size(15.dp))
-            Spacer(Modifier.width(4.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
-                Text(status, style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
+        Icon(icon, contentDescription = "$label $status", tint = color, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        Spacer(Modifier.width(3.dp))
+        Text(status, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
