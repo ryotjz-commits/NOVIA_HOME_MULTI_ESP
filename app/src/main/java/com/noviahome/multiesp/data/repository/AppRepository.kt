@@ -57,7 +57,9 @@ class AppRepository(private val dao: AppDao, val mqtt: MqttManager, private val 
                 // Firmware N2 menerbitkan state berkala; lebih dari 150 detik tanpa laporan dianggap offline.
                 val stateMarker = "/state/"
                 val stateIndex = message.topic.indexOf(stateMarker)
-                if (stateIndex > 0) {
+                if (stateIndex > 0 && !message.retained) {
+                    // Pesan retained lama dari broker bukan bukti ESP masih aktif.
+                    // Hanya paket state live / balasan sync yang memperbarui heartbeat.
                     val deviceBase = message.topic.substring(0, stateIndex)
                     _deviceLastSeen.update { it + ((message.accountId + "|" + deviceBase) to System.currentTimeMillis()) }
                 }

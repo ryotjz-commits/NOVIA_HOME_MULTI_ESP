@@ -163,9 +163,9 @@ fun N2App(vm: AppViewModel) {
                             }
                             if (!hasStateSubscription) null else {
                                 val key = topic.accountId + "|" + base
-                                DeviceStatus(topic.name.ifBlank { base.substringAfterLast('/') }, deviceLastSeen[key] ?: 0L, true)
+                                DeviceStatus(key, topic.name.ifBlank { base.substringAfterLast('/') }, deviceLastSeen[key] ?: 0L)
                             }
-                        }.distinctBy { it.name },
+                        }.distinctBy { device -> device.id },
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp)
                     )
                 }
@@ -190,7 +190,7 @@ fun N2App(vm: AppViewModel) {
 }
 
 
-private data class DeviceStatus(val name: String, val lastSeen: Long, val hasStateSubscription: Boolean)
+private data class DeviceStatus(val id: String, val name: String, val lastSeen: Long)
 
 @Composable
 private fun rememberPhoneNetworkConnection(): State<Boolean> {
@@ -226,7 +226,7 @@ private fun ConnectionStatusBar(
     LaunchedEffect(Unit) {
         while (true) { kotlinx.coroutines.delay(5_000L); clock = System.currentTimeMillis() }
     }
-    val onlineDevices = devices.count { it.hasStateSubscription && it.lastSeen > 0L && clock - it.lastSeen <= 150_000L }
+    val onlineDevices = devices.count { it.lastSeen > 0L && clock - it.lastSeen in 0L..150_000L }
     val espColor = when {
         devices.isEmpty() -> MaterialTheme.colorScheme.onSurfaceVariant
         onlineDevices == devices.size -> Color(0xFF16865B)
@@ -234,10 +234,8 @@ private fun ConnectionStatusBar(
         else -> MaterialTheme.colorScheme.error
     }
     val espStatus = when {
-        devices.isEmpty() -> "—"
-        onlineDevices == devices.size -> if (devices.size == 1) "ON" else "$onlineDevices/${devices.size}"
-        onlineDevices > 0 -> "$onlineDevices/${devices.size}"
-        else -> "OFF"
+        devices.isEmpty() -> "NO DEVICE"
+        else -> "$onlineDevices/${devices.size} ONLINE"
     }
 
     // Compact single-line status in the header area: keeps more vertical room for page content.

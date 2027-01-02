@@ -19,7 +19,7 @@ import kotlin.math.min
 
 /** Satu client independen untuk setiap akun/broker. */
 class MqttManager(private val dao: AppDao, private val vault: CredentialVault) {
-    data class Incoming(val accountId: String, val topic: String, val payload: String)
+    data class Incoming(val accountId: String, val topic: String, val payload: String, val retained: Boolean = false)
     private data class Session(val client: Mqtt3AsyncClient, var reconnectJob: Job? = null) {
         val subscriptions = ConcurrentHashMap<String, Int>()
         val subscriptionMutex = Mutex()
@@ -87,7 +87,7 @@ class MqttManager(private val dao: AppDao, private val vault: CredentialVault) {
                 val payload = msg.payload.orElse(ByteBuffer.allocate(0)).duplicate()
                 val bytes = ByteArray(payload.remaining())
                 payload.get(bytes)
-                _incoming.tryEmit(Incoming(accountId, msg.topic.toString(), String(bytes, StandardCharsets.UTF_8)))
+                _incoming.tryEmit(Incoming(accountId, msg.topic.toString(), String(bytes, StandardCharsets.UTF_8), msg.isRetain))
             }.send().get(10, TimeUnit.SECONDS)
             session.subscriptions[topic] = requestedQos
         }
